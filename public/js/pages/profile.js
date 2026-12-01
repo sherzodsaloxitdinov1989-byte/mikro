@@ -57,7 +57,7 @@ export async function render(el) {
     h(
       "div",
       { class: "grid cols-2-1" },
-      h("div", { class: "stack" }, form, pwForm, user.role === "student" && aiKeyCard(user)),
+      h("div", { class: "stack" }, user.role === "student" && noticesCard(), form, pwForm, user.role === "student" && aiKeyCard(user)),
       h(
         "div",
         { class: "card" },
@@ -70,6 +70,18 @@ export async function render(el) {
       )
     )
   );
+}
+
+/** Profildagi xabarlar: o'qituvchi yuborgan ogohlantirishlar (past ball va h.k.). */
+function noticesCard() {
+  const box = h("div", { class: "card stack" });
+  api.get("notices").then((d) => {
+    if (!d.notices.length) return box.remove();
+    box.replaceChildren(h("h3", {}, `🔔 Xabarlar${d.unread ? ` (${d.unread} ta yangi)` : ""}`),
+      ...d.notices.map((n) => h("div", { class: `alert ${n.read ? "" : "alert-warn"}` }, h("b", {}, n.title), h("div", { class: "muted small" }, new Date(n.at).toLocaleString("uz-UZ")), h("p", { style: { whiteSpace: "pre-wrap", margin: "6px 0 0" } }, n.text),
+        !n.read && h("div", { class: "row end" }, h("button", { class: "btn small", onclick: async (e) => { e.target.disabled = true; try { await api.post(`notices/${n.id}/read`, {}); e.target.remove(); } catch {} } }, "✓ O'qidim")))));
+  }).catch(() => box.remove());
+  return box;
 }
 
 /** Shaxsiy Gemini kaliti (ixtiyoriy): kiritilsa, talabaning AI tekshiruvlari uning o'z kaliti va limiti orqali bajariladi. */

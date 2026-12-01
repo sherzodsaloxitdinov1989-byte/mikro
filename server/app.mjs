@@ -18,7 +18,7 @@ import { computeRating, ratingMax, weeklyActivity, TIERS } from "../public/js/ra
 import { itemAnalysis } from "./itemstats.mjs";
 import { synthesize, ttsEnabled, ttsModels, ttsKey, VOICES, STYLES, audioFormat } from "./tts.mjs";
 import { LAB_RUBRIC, LAB_LEVELS, labLevel, labReviewPrompt, LAB_REVIEW_SCHEMA, parseLabReview, demoLabReview } from "./lab-task.mjs";
-import { mailEnabled, sendResetCode, sendAlertMail, sendInviteMail, sendTestMail } from "./mail.mjs";
+import { mailEnabled, sendResetCode, sendAlertMail, sendInviteMail, sendTestMail, sendNoticeMail } from "./mail.mjs";
 import { readDocx } from "./docx-read.mjs";
 import { pickPractice, pickQuestions, pickQuiz } from "../public/data/practice-pick.js";
 import { makePdf } from "./pdf-lite.mjs";
@@ -183,7 +183,7 @@ const cleanPerms = (a) => (Array.isArray(a) ? [...new Set(a.map(String).filter((
 const hasPerm = (t, k) => !Array.isArray(t?.perms) || t.perms.includes(k);
 const PERM_RULES = [
   [/^admin\/(students|duplicates|roster|roster-fails|guest-access)(\/|$)/, "students"],
-  [/^admin\/(results|scores|test-results|items|assignment-duplicates|security|penalty-report|evidence|rating|works)(\/|$)/, "results"],
+  [/^admin\/(results|scores|test-results|items|assignment-duplicates|security|penalty-report|evidence|rating|works|low-score)(\/|$)/, "results"],
   [/^admin\/(practice-reviews|self-study|labs|assignment|midterm|exams)(\/|$)/, "grading"],
   [/^admin\/(tasks|meets)(\/|$)/, "tasks"],
   [/^admin\/(slides|videos|tts|video-script|quiz-keys)(\/|$)/, "content"],
@@ -3652,6 +3652,67 @@ async function adminWorks(req) {
   return json({ subject, groups, group, students });
 }
 
+// ---------- Talabaga xabarlar (sayt profili + elektron pochta): past ball ogohlantirishi ----------
+const noticeKey = (uid, id) => `notice/${uid}/${id}`;
+const MASOFAVIY_MIKRO_GROUPS = ["841-25", "842-25", "843-25", "844-25", "845-25", "846-25", "847-25", "848-25"];
+const todayTk = () => new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+
+async function myNotices(req) {
+  const user = await requireUser(req);
+  const items = (await getMany(`notice/${user.id}/`)).sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  return json({ notices: items.slice(0, 50), unread: items.filter((n) => !n.read).length });
+}
+async function readNotice(req, id) {
+  const user = await requireUser(req);
+  const n = await db().get(noticeKey(user.id, id));
+  if (!n) throw new HttpError(404, "Xabar topilmadi");
+  n.read = true;
+  n.readAt = new Date().toISOString();
+  await db().set(noticeKey(user.id, id), n);
+  return json({ ok: true });
+}
+
+/** Masofaviy (841–848-25) talabalardan joriy semestrda shu paytgacha `threshold` balldan kam to'plaganlar. */
+async function lowScoreStudents(threshold) {
+  const sem = currentSemester();
+  const { rows } = await computeScoreRows(SUBJECTS[0].key, sem.no);
+  return { sem, list: rows.filter((r) => MASOFAVIY_MIKRO_GROUPS.includes(r.group) && r.total < threshold) };
+}
+const lowScoreText = (r, threshold, sem) => `Hurmatli ${r.name}!\n\n${todayTk().split("-").reverse().join(".")} holatiga ko'ra Mikroiqtisodiyot fani bo'yicha siz ${String(r.total).replace(".", ",")} ball to'pladingiz (ma'ruza: ${String(r.lecture.points).replace(".", ",")} / ${r.lecture.max}, amaliy: ${String(r.practice.points).replace(".", ",")} / ${r.practice.max}). Bu ${threshold} balldan kam. O'tish bali — ${String(r.passMark).replace(".", ",")} (jami ${r.totalMax} ballning 60% i).\n\nIltimos, bajarilmagan ishlarni — mavzularni o'qish, tayanch tushunchalar, nazorat savollariga javob yozish, mavzu testlari va amaliy mashg'ulot masalalarini — ${sem.endsAt ? `${sem.endsAt.split("-").reverse().join(".")} (semestr tugashi)` : "semestr tugashiga"} dan oldin bajaring. Natijangizni saytdagi «Natijam» bo'limida ko'rasiz.`;
+
+async function adminLowScorePreview(req) {
+  const t = await requireTeacher(req);
+  assertSubject(t, SUBJECTS[0].key);
+  const threshold = Math.max(1, Math.min(100, Number(new URL(req.url).searchParams.get("threshold")) || 30));
+  const { sem, list } = await lowScoreStudents(threshold);
+  const already = new Set((await getEntries("notice/")).filter(([, v]) => v.kind === "lowscore" && v.day === todayTk()).map(([k]) => k.split("/")[1]));
+  return json({ threshold, sem: sem.name, mailEnabled: mailEnabled(), students: list.map((r) => ({ userId: r.userId, name: r.name, group: r.group, total: r.total, totalMax: r.totalMax, email: /@(sirtqi|talaba)\.local$/.test(r.email || "") ? "" : r.email, sentToday: already.has(r.userId) })) });
+}
+
+async function adminLowScoreSend(req) {
+  const t = await requireTeacher(req);
+  assertSubject(t, SUBJECTS[0].key);
+  const b = await body(req);
+  const threshold = Math.max(1, Math.min(100, Number(b.threshold) || 30));
+  const only = Array.isArray(b.userIds) ? new Set(b.userIds.map(String)) : null;
+  const { sem, list } = await lowScoreStudents(threshold);
+  let notices = 0, emailed = 0, noEmail = 0, failed = 0, skipped = 0;
+  for (const r of list) {
+    if (only && !only.has(r.userId)) continue;
+    const day = todayTk();
+    const id = `lowscore-${day}`;
+    if (await db().get(noticeKey(r.userId, id))) { skipped++; continue; } // bugun allaqachon yuborilgan
+    const text = lowScoreText(r, threshold, sem);
+    await db().set(noticeKey(r.userId, id), { id, kind: "lowscore", day, title: `⚠️ Ball yetishmayapti: ${String(r.total).replace(".", ",")} / ${r.totalMax}`, text, at: new Date().toISOString(), read: false, by: t.name });
+    notices++;
+    const to = /@(sirtqi|talaba)\.local$/.test(r.email || "") ? "" : r.email;
+    if (!to) { noEmail++; continue; }
+    if (!mailEnabled()) { noEmail++; continue; }
+    try { await sendNoticeMail(to, `Mikroiqtisodiyot: ${String(r.total).replace(".", ",")} ball — ogohlantirish`, text); emailed++; } catch (e) { console.error("past ball xati:", e.message); failed++; }
+  }
+  return json({ ok: true, notices, emailed, noEmail, failed, skipped, mailEnabled: mailEnabled() });
+}
+
 async function computeScoreRows(subject, semNo) {
   const sems = semestersOfSubject(subject);
   const sem = sems.find((s) => s.no === semNo) || sems[0];
@@ -5109,6 +5170,10 @@ const routes = [
   ["GET", /^admin\/security$/, adminSecurity],
   ["GET", /^admin\/ai-budget$/, async (req) => { await requireTeacher(req); return json({ studentDaily: await studentSiteAiCap(), usedToday: (await peekHit(studentSiteAiKey(), 86_400_000)).n }); }],
   ["PUT", /^admin\/ai-budget$/, async (req) => { requireFullTeacher(await requireTeacher(req)); const b = await body(req); const v = Math.round(Number(b.studentDaily)); if (!Number.isFinite(v) || v < 0 || v > 100000) throw new HttpError(400, "0 dan 100000 gacha son kiriting"); await db().set("settings/ai", { studentDaily: v, at: new Date().toISOString() }); return json({ studentDaily: v, usedToday: (await peekHit(studentSiteAiKey(), 86_400_000)).n }); }],
+  ["GET", /^notices$/, myNotices],
+  ["POST", /^notices\/([\w-]+)\/read$/, readNotice],
+  ["GET", /^admin\/low-score$/, adminLowScorePreview],
+  ["POST", /^admin\/low-score\/send$/, adminLowScoreSend],
   ["GET", /^admin\/ai-queue$/, adminAiQueue],
   ["GET", /^admin\/works$/, adminWorks],
   ["POST", /^admin\/ai-queue\/run$/, adminAiQueueRun],

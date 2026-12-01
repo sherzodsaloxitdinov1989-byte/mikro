@@ -336,6 +336,7 @@ async function scoresView(el) {
         d.semesters.length > 1 && h("select", { onchange: (e) => ((semNo = Number(e.target.value)), (group = ""), load()) }, d.semesters.map((s) => h("option", { value: s.no, selected: s.no === d.sem.no }, s.name))),
         h("select", { onchange: (e) => ((group = e.target.value), draw()) }, h("option", { value: "" }, "Barcha guruhlar"), groups.map((g) => h("option", { value: g, selected: g === group }, g))),
         h("input", { type: "search", placeholder: "Ism yoki ID…", oninput: (e) => ((text = e.target.value.toLowerCase()), draw()) }),
+        d.subject === "mikro" && h("button", { class: "btn ghost", onclick: () => lowScoreDialog() }, "📣 Past ball ogohlantirishi"),
         h("button", { class: "btn ghost", onclick: csv }, "⬇ CSV (Excel)"), h("button", { class: "btn ghost", onclick: () => load(true) }, "↻ Yangilash")),
       h("div", { class: "alert alert-info small" }, `${d.sem.name}${d.sem.endsAt ? ` (tugash: ${d.sem.endsAt}${d.sem.ended ? ", yakunlangan" : ""})` : ""}. Ball tizimi: ma'ruza — ${sc0 ? sc0.lecture : 10}, amaliy — ${sc0 ? sc0.practice : 10}${d.subject === "mikro" ? " (masofaviy ta'limda ma'ruza 30 ball — shundan 10 balli oraliq nazorat, amaliy 20 ball)" : ""}. Oraliq nazorat 5 ballik tizimda: masofaviy ta'limda ma'ruza balliga kiradi, boshqalarda alohida qo'shimcha ball. Ma'ruza ishi = tushunchalar kartalari + nazorat savollariga javoblar + mavzu testi (har mavzuda teng ulush); amaliy = har mavzuning «Amaliy mashg'ulot» bo'limi. O'qituvchi vazifalari (Vazifalar) alohida baholanadi — «📋 Batafsil» da ko'rinadi.`),
       table);
@@ -343,6 +344,36 @@ async function scoresView(el) {
   }
   mount(el, box);
   await load();
+}
+
+/** Masofaviy (841–848-25) talabalardan 30 balldan kam to'plaganlarga ogohlantirish yuborish: sayt profiliga va elektron pochtaga. */
+async function lowScoreDialog() {
+  let threshold = 30;
+  const body = h("div", { class: "stack" });
+  let close;
+  const load = async () => {
+    body.replaceChildren(loading());
+    let d;
+    try { d = await api.get(`admin/low-score?threshold=${threshold}`); } catch (e) { return body.replaceChildren(h("div", { class: "alert alert-error" }, e.message)); }
+    const todo = d.students.filter((s) => !s.sentToday);
+    const th = h("input", { type: "number", min: 1, max: 100, value: threshold, style: { width: "80px" } });
+    body.replaceChildren(
+      h("p", { class: "muted small" }, `${d.sem}. Masofaviy ta'lim (841–848-25 guruhlar) talabalaridan shu paytgacha jami ${d.threshold} balldan kam to'plaganlar. Ogohlantirish talabaning saytdagi profiliga (va saytga kirganda tepada) tushadi${d.mailEnabled ? " hamda emailiga yuboriladi" : "; elektron pochta ulanmagan, shuning uchun email yuborilmaydi"}.`),
+      h("div", { class: "row wrap", style: { gap: "8px", alignItems: "center" } }, h("span", {}, "Chegara (ball):"), th, h("button", { class: "btn small ghost", onclick: () => { threshold = Number(th.value) || 30; load(); } }, "Yangilash")),
+      d.students.length ? h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Guruh", "Talaba", "Ball", "Email", "Holat"].map((x) => h("th", {}, x)))),
+        h("tbody", {}, d.students.map((s) => h("tr", {}, h("td", {}, s.group), h("td", {}, s.name), h("td", { class: "center" }, `${s.total} / ${s.totalMax}`), h("td", { class: "small" }, s.email || h("span", { class: "muted" }, "yo'q")), h("td", {}, s.sentToday ? h("span", { class: "badge badge-ok" }, "bugun yuborilgan") : "—")))))) : h("div", { class: "alert alert-success" }, `${d.threshold} balldan kam to'plagan masofaviy talaba yo'q.`),
+      todo.length > 0 && h("div", { class: "row end" }, h("button", { class: "btn", onclick: async (e) => {
+        if (!(await confirmDialog(`${todo.length} ta talabaga ogohlantirish yuborilsinmi (profil${d.mailEnabled ? " va email" : ""})?`))) return;
+        e.target.disabled = true;
+        try {
+          const r = await api.post("admin/low-score/send", { threshold: d.threshold, userIds: todo.map((s) => s.userId) });
+          toast(`Profilga: ${r.notices} ta · emailga: ${r.emailed} ta${r.noEmail ? ` · email yuborilmadi: ${r.noEmail}` : ""}${r.failed ? ` · xato: ${r.failed}` : ""}`, r.failed ? "warn" : "ok");
+          load();
+        } catch (ex) { toast(ex.message, "error"); e.target.disabled = false; }
+      } }, `📣 ${todo.length} ta talabaga yuborish`)));
+  };
+  close = modal("📣 Past ball ogohlantirishi", body, { wide: true });
+  load();
 }
 
 async function examsView(el) {

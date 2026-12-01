@@ -113,6 +113,25 @@ function freezeBanner(user) {
   main.before(bar);
 }
 
+/** O'qituvchi yuborgan o'qilmagan xabarlar (past ball ogohlantirishi va h.k.): sahifa tepasida ko'rsatiladi. */
+let noticeFetchedAt = 0;
+async function noticeBanner(user) {
+  document.getElementById("notice-banner")?.remove();
+  if (!user || user.role !== "student") return;
+  if (Date.now() - noticeFetchedAt < 20_000 && !document.getElementById("notice-banner")) { /* tez-tez so'ramaslik */ }
+  let d;
+  try { d = await api.get("notices"); noticeFetchedAt = Date.now(); } catch { return; }
+  const unread = (d.notices || []).filter((n) => !n.read);
+  if (!unread.length || document.getElementById("notice-banner")) return;
+  const bar = h("div", { id: "notice-banner", class: "stack", style: { margin: "8px 12px" } }, unread.slice(0, 3).map((n) => {
+    const box = h("div", { class: "alert alert-warn" },
+      h("b", {}, n.title), h("p", { style: { whiteSpace: "pre-wrap", margin: "6px 0" } }, n.text),
+      h("div", { class: "row end" }, h("a", { href: "#/result", class: "btn small ghost" }, "📊 Natijam"), h("button", { class: "btn small", onclick: async () => { try { await api.post(`notices/${n.id}/read`, {}); } catch {} box.remove(); if (!bar.children.length) bar.remove(); } }, "✓ O'qidim")));
+    return box;
+  }));
+  main.before(bar);
+}
+
 function roleReturnBar(user) {
   document.getElementById("role-return")?.remove();
   if (!user?.linkedTeacher) return;
@@ -146,6 +165,7 @@ function renderNav() {
   if (stu && isGuestGroup(user.group)) items = items.filter(([href]) => ["#/topics", "#/tasks"].includes(href)); // vaqtincha kirish: faqat mavzular va o'qituvchi topshirig'i
   roleReturnBar(user);
   freezeBanner(user);
+  noticeBanner(user);
   if (!user?.linkedTeacher) document.body.style.paddingTop = "";
   // Pastki qism: boshqa fan talabasiga asosiy fan darsligi haqidagi ma'lumot ko'rsatilmaydi
   const foot = document.querySelector(".footer-inner");
