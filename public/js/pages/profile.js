@@ -1,7 +1,7 @@
 import { h, mount, toast } from "../ui.js";
 import { showOwnKeyGuide } from "../ai-key-guide.js";
 import { api, session } from "../api.js";
-import { COURSE, formOfGroup, formByKey } from "../../data/course.js";
+import { COURSE, formOfGroup, formByKey, inFreeze, freezeBannerText } from "../../data/course.js";
 import { SUBJECT_KEY, currentSubjectKey } from "../../data/topics.js";
 
 
@@ -57,7 +57,7 @@ export async function render(el) {
     h(
       "div",
       { class: "grid cols-2-1" },
-      h("div", { class: "stack" }, user.role === "student" && noticesCard(), form, pwForm, user.role === "student" && aiKeyCard(user)),
+      h("div", { class: "stack" }, user.role === "student" && inFreeze(user) && h("div", { class: "alert alert-warn", style: { background: "#fef3c7", color: "#78350f", borderColor: "#f59e0b" } }, freezeBannerText(user)), user.role === "student" && noticesCard(), form, pwForm, user.role === "student" && aiKeyCard(user)),
       h(
         "div",
         { class: "card" },

@@ -312,8 +312,8 @@ export const usesAiWork = (user) => Boolean(user) && user.role === "student" && 
 const W_PRACTICE = "mavzu testi, nazorat savollari va amaliy topshiriqlarni";
 const W_TOPIC = "mavzu testi va nazorat savollarini";
 export const FREEZES = [
-  { groups: ["331-25", "332-25", "333-25", "334-25"], subject: "Mikroiqtisodiyot", topics: [1, 7], at: "2026-11-30T00:01:00+05:00", label: "30-noyabr 00:01", works: W_PRACTICE, note: "(20 ballik topshiriq bunga kirmaydi.)" },
-  { groups: ["331-25", "332-25", "333-25", "334-25"], subject: "Mikroiqtisodiyot", topics: [8, 9], at: "2026-12-06T00:01:00+05:00", label: "6-dekabr 00:01", works: W_PRACTICE, note: "(20 ballik topshiriq bunga kirmaydi.)" },
+  // Mikroiqtisodiyot 331–334-25: barcha mavzular bo'yicha test, nazorat savollari va amaliy topshiriqlar 2026-yil 23-dekabr 23:59 gacha bajariladi; keyin faqat o'qish uchun
+  { groups: ["331-25", "332-25", "333-25", "334-25"], subject: "Mikroiqtisodiyot", topics: [1, 999], at: "2026-12-24T00:00:00+05:00", label: "24-dekabr 00:00", until: "23-dekabr 23:59", works: W_PRACTICE, note: "" },
   // Tadbirkorlik asoslari (141-23, 142-23): 1–10-mavzular 30-noyabr 00:01 dan faqat o'qish uchun
   { groups: ["141-23", "142-23"], subject: "Tadbirkorlik asoslari", topics: [1, 10], at: "2026-11-30T00:01:00+05:00", label: "30-noyabr 00:01", works: W_TOPIC, note: "(Biznes-reja topshirig'i va oraliq nazorat testlari bunga kirmaydi.)" },
   // Makroiqtisodiyot (231-24, 232-24, 233-24): 1–17-mavzular 30-noyabr 00:01 dan faqat o'qish uchun
@@ -326,7 +326,7 @@ const freezeOf = (user, topicNum) => freezesOf(user).find((f) => Number(topicNum
 const topicsText = (f) => (f.topics[0] === f.topics[1] ? `${f.topics[0]}-mavzu` : `${f.topics[0]}–${f.topics[1]}-mavzular`);
 /** Shu talaba uchun mavzu topshiriqlari (test, savollar, masalalar) bloklanganmi? */
 export const isFrozen = (user, topicNum, now = Date.now()) => { const f = inFreeze(user) && freezeOf(user, topicNum); return Boolean(f) && now >= new Date(f.at).getTime(); };
-export const freezeMsg = (user, topicNum) => { const f = freezeOf(user, topicNum); return f ? `${topicsText(f)} ${f.label} dan faqat o'qish uchun ochiq: ${f.works} bajarish yopilgan.` : ""; };
+export const freezeMsg = (user, topicNum) => { const f = freezeOf(user, topicNum); return f ? (f.until ? `Mavzu topshiriqlari muddati (${f.until} gacha) tugagan: endi mavzular faqat o'qish uchun ochiq — ${f.works} bajarish yopilgan.` : `${topicsText(f)} ${f.label} dan faqat o'qish uchun ochiq: ${f.works} bajarish yopilgan.`) : ""; };
 /** Banner uchun: shu talabaning bloklash bosqichlari holati. */
 export const freezeBannerText = (user, now = Date.now()) => {
   const list = freezesOf(user);
@@ -335,10 +335,14 @@ export const freezeBannerText = (user, now = Date.now()) => {
   const parts = [];
   const subj = list[0]?.subject || "";
   const works = list[0]?.works || "";
-  if (started.length) parts.push(`🔒 ${subj} ${started.map((f) => `${topicsText(f)} (${f.label} dan)`).join(", ")} faqat o'qish uchun: ${works} bajarish yopilgan.`);
-  if (upcoming.length) parts.push(`⚠️ Diqqat: ${upcoming.map((f) => `${f.label} dan boshlab ${topicsText(f)}`).join("; ")} faqat o'qish uchun ochiq bo'ladi — ${works} bajarish yopiladi. Bajarmagan ishlaringizni shu vaqtgacha topshiring.`);
+  if (started.length) parts.push(started.map((f) => f.until ? `🔒 ${subj}: topshiriq muddati (${f.until} gacha) tugagan — mavzular faqat o'qish uchun, ${f.works} bajarish yopilgan.` : `🔒 ${subj} ${topicsText(f)} (${f.label} dan) faqat o'qish uchun: ${f.works} bajarish yopilgan.`).join(" "));
+  if (upcoming.length) parts.push(upcoming.map((f) => f.until ? `⚠️ Diqqat: ${subj} fanining BARCHA mavzulari bo'yicha ${works} va vazifalarni, shuningdek 20 ballik topshiriqning 8–11-bosqichlarini ${f.until} gacha bajarib topshirishingiz mumkin. Undan keyin mavzular faqat o'qish uchun ochiq bo'ladi.` : `⚠️ Diqqat: ${f.label} dan boshlab ${topicsText(f)} faqat o'qish uchun ochiq bo'ladi — ${works} bajarish yopiladi. Bajarmagan ishlaringizni shu vaqtgacha topshiring.`).join(" "));
   return `${parts.join(" ")} ${list[0]?.note || ""}`.trim();
 };
+
+/** Mikroiqtisodiyot 331–334-25: o'qituvchi vazifalari (Vazifalar) muddati kamida shu sanagacha uzaytirilgan. */
+export const TASKS_EXTENDED_DUE = "2026-12-23";
+export const extendedTaskDue = (user, due) => (user && user.role === "student" && ASSIGNMENT_GROUPS.includes(user.group) && (due && due < TASKS_EXTENDED_DUE) ? TASKS_EXTENDED_DUE : due);
 
 /** Nazorat testi (oraliq) belgilangan guruhlar: server/exams.mjs bilan bir xil bo'lishi kerak. */
 export const EXAM_GROUPS = ["231-24", "232-24", "233-24", "331-25", "332-25", "333-25", "334-25", "141-23", "142-23"];

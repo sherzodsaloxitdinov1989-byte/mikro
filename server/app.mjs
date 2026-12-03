@@ -7,7 +7,7 @@ import { aiEnabled, streamText, completeText, modelName, provider, aiStatus, aiC
 import { computeGame, certificateStatus, makeContext } from "../public/js/gamification.js";
 import { tutorSystem, searchAnswer } from "./tutor.mjs";
 import { TOPICS, TOPICS_ALL, COURSE, findTopic, courseOf } from "../public/data/topics.js";
-import { semestersOfSubject, semesterEnded, subjectByKey, formOfGroup, formByKey, semesterByNo, currentSemester, subjectOfGroup, groupsOfSubject, userHasContent, isMainUser, usesAiWork, isFrozen, freezeMsg, isPlanStudent, hasProblemPart, PLAN_Q_MIN, PLAN_QUIZ_MIN, SUBJECTS, isRosterGroup, isGuestGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../public/data/course.js";
+import { semestersOfSubject, semesterEnded, subjectByKey, formOfGroup, formByKey, semesterByNo, currentSemester, subjectOfGroup, groupsOfSubject, userHasContent, isMainUser, usesAiWork, extendedTaskDue, isFrozen, freezeMsg, isPlanStudent, hasProblemPart, PLAN_Q_MIN, PLAN_QUIZ_MIN, SUBJECTS, isRosterGroup, isGuestGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../public/data/course.js";
 import { totalScore, assignmentClosed, stageClosed, closeLabel } from "../public/js/assignment-util.js";
 import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
@@ -1778,6 +1778,8 @@ async function visibleTask(user, id) {
   if (!TASK_ID.test(id)) throw new HttpError(404, "Topshiriq topilmadi");
   const task = await db().get(taskKey(id));
   if (!task || !taskLib.forStudent(task, taskAudience(user))) throw new HttpError(404, "Topshiriq topilmadi");
+  // Mikroiqtisodiyot 331–334-25: vazifalar muddati 23-dekabrgacha uzaytirilgan
+  if ((task.subject || SUBJECTS[0].key) === SUBJECTS[0].key) return { ...task, due: extendedTaskDue(user, task.due) };
   return task;
 }
 
@@ -1787,7 +1789,7 @@ async function myTasks(req) {
   await ensureBizplan();
   const aud = taskAudience(user);
   const all = (await getMany("task/")).filter((t) => taskLib.forStudent(t, aud));
-  const tasks = await Promise.all(all.map(async (t) => ({ ...taskLib.studentView(t), sub: hideSimilar((await db().get(tsubKey(t.id, user.id))) || null) })));
+  const tasks = await Promise.all(all.map(async (t0) => { const t = (t0.subject || SUBJECTS[0].key) === SUBJECTS[0].key ? { ...t0, due: extendedTaskDue(user, t0.due) } : t0; return { ...taskLib.studentView(t), sub: hideSimilar((await db().get(tsubKey(t.id, user.id))) || null) }; }));
   tasks.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.createdAt.localeCompare(b.createdAt));
   return json({ tasks, now: new Date().toISOString(), aiEnabled: aiEnabled() });
 }

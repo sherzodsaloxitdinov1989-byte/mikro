@@ -44,7 +44,7 @@ export const ASSIGNMENT = {
     10,
     11
    ],
-   "due": "2026-12-26",
+   "due": "2026-12-23",
    "max": 7
   }
  ],

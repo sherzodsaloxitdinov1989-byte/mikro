@@ -38,9 +38,12 @@ export const assignmentClosed = (now = new Date()) => now > ASSIGNMENT_CLOSE;
 /** 5–7-bosqichlar (2-guruh): yuklash va o'zgartirish muddati 30-noyabr 23:59 gacha uzaytirilgan (Toshkent vaqti). */
 export const EXTENDED_CLOSE = new Date("2026-11-30T23:59:59+05:00");
 export const EXTENDED_STAGES = [5, 6, 7];
-export const stageCloseAt = (no) => (EXTENDED_STAGES.includes(Number(no)) ? EXTENDED_CLOSE : ASSIGNMENT_CLOSE);
+/** 8–11-bosqichlar (3-guruh): yuklash muddati 2026-yil 23-dekabr 23:59 gacha. */
+export const DEC_CLOSE = new Date("2026-12-23T23:59:59+05:00");
+export const DEC_STAGES = [8, 9, 10, 11];
+export const stageCloseAt = (no) => (DEC_STAGES.includes(Number(no)) ? DEC_CLOSE : EXTENDED_STAGES.includes(Number(no)) ? EXTENDED_CLOSE : ASSIGNMENT_CLOSE);
 export const stageClosed = (no, now = new Date()) => now > stageCloseAt(no);
-export const closeLabel = (no) => (EXTENDED_STAGES.includes(Number(no)) ? "30-noyabr" : "31-oktyabr");
+export const closeLabel = (no) => (DEC_STAGES.includes(Number(no)) ? "23-dekabr" : EXTENDED_STAGES.includes(Number(no)) ? "30-noyabr" : "31-oktyabr");
 export const fmtScore = (n) => (n == null ? "—" : String(Math.round(n * 100) / 100).replace(".", ","));
 /** Talabaning umumiy balli: faqat o'qituvchi qo'ygan ballar, har bir guruh uchun guruh maksimalidan oshmaydi. */
 export function totalScore(items, form) {
