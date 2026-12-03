@@ -4,7 +4,7 @@ import { api, session } from "../api.js";
 import { toCSV } from "../stats.js";
 import { COURSE, formByKey, subjectOfGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../../data/course.js";
 import { Report, saveBlobAs } from "../pdf-report.js";
-import { assignmentFor, stageOf, groupOf, stageMax, deadlineOf, fmtScore, totalScore, assignmentClosed, stageClosed, closeLabel } from "../assignment-util.js";
+import { assignmentFor, stageOf, groupOf, stageMax, deadlineOf, fmtScore, totalScore, assignmentClosed, stageClosed, closeLabel, lateFirstOpen, lateFirstLabel } from "../assignment-util.js";
 
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 const fmtDue = (iso) => {
@@ -217,7 +217,7 @@ export async function renderStage(el, noParam) {
   const max = stageMax(no, form);
   const late = now > deadlineOf(no, form);
   const closedAll = stageClosed(no, now);
-  const firstOnly = closedAll && [1, 2, 3, 4].includes(no) && !sub; // 1–4-bosqichlar: yopilgandan keyin faqat birinchi marta yuklash (chuqur AI tekshiruvi, 50% jarima)
+  const firstOnly = closedAll && lateFirstOpen(no, now) && !sub; // 1–7-bosqichlar: yopilgandan keyin faqat birinchi marta yuklash (chuqur AI tekshiruvi, 50% jarima)
   const closed = closedAll && !firstOnly;
 
   let picked = null;
@@ -316,7 +316,7 @@ export async function renderStage(el, noParam) {
           h("span", { class: "chip chip-soft" }, `Maksimal: ${fmtScore(max)} ball`),
           h("a", { class: "chip chip-soft", href: `#/topics/t${st.topic}` }, `📖 ${st.topic}-mavzu nazariyasi`)))),
     dep,
-    firstOnly && h("div", { class: "alert alert-warn" }, `⏰ Muddat (${closeLabel(no)} 23:59) tugagan. Siz bu bosqich hisobotini hali yuklamagansiz, shuning uchun bir marta yuklashingiz mumkin: ish chuqur AI tekshiruvidan o'tadi va olingan bahodan 50% ayiriladi. Yuklagandan keyin uni o'zgartirib yoki qayta yuklab bo'lmaydi.`),
+    firstOnly && h("div", { class: "alert alert-warn" }, `⏰ Muddat (${closeLabel(no)} 23:59) tugagan. Siz bu bosqich hisobotini hali yuklamagansiz, shuning uchun bir marta yuklashingiz mumkin${lateFirstLabel(no)}: ish chuqur AI tekshiruvidan o'tadi va olingan bahodan 50% ayiriladi. Yuklagandan keyin uni o'zgartirib yoki qayta yuklab bo'lmaydi.`),
     closed && h("div", { class: "alert alert-warn" }, `🔒 Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi). Endi hisobotni yuklab ham, o'zgartirib ham bo'lmaydi.`),
     !closedAll && h("div", { class: "alert small" }, `🕒 Hisobotni ${closeLabel(no)} soat 23:59 gacha yuklash yoki o'zgartirish mumkin. Undan keyin tizim yopiladi.`),
     late && !closedAll && h("div", { class: "alert alert-warn" }, "⏰ Bu bosqich muddati tugagan. Hisobot qabul qilinadi, ammo kech topshirilgan deb belgilanadi va AI bahosidan 20% jarima ushlab qolinadi."),

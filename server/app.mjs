@@ -8,7 +8,7 @@ import { computeGame, certificateStatus, makeContext } from "../public/js/gamifi
 import { tutorSystem, searchAnswer } from "./tutor.mjs";
 import { TOPICS, TOPICS_ALL, COURSE, findTopic, courseOf } from "../public/data/topics.js";
 import { semestersOfSubject, semesterEnded, subjectByKey, formOfGroup, formByKey, semesterByNo, currentSemester, subjectOfGroup, groupsOfSubject, userHasContent, isMainUser, usesAiWork, extendedTaskDue, isFrozen, freezeMsg, isPlanStudent, hasProblemPart, PLAN_Q_MIN, PLAN_QUIZ_MIN, SUBJECTS, isRosterGroup, isGuestGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../public/data/course.js";
-import { totalScore, assignmentClosed, stageClosed, closeLabel } from "../public/js/assignment-util.js";
+import { totalScore, assignmentClosed, stageClosed, closeLabel, LATE_FIRST_STAGES, lateFirstOpen } from "../public/js/assignment-util.js";
 import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
 import { prepare as dupPrepare, comparePair, explain as dupExplain } from "./dupreport.mjs";
@@ -1382,10 +1382,9 @@ async function myAssignment(req) {
 // Faqat 1-bosqichni hali yuklamagan talaba birinchi marta yuklay oladi — bunda ball 50% kamaytiriladi.
 const FIRST_UPLOAD_PENALTY = 50;
 // 1–4-bosqichlar: muddat tugagan, lekin hali yuklamagan talaba bir marta yuklay oladi — ish chuqur AI tekshiruvidan o'tadi va baho 50% kamaytiriladi
-const LATE_FIRST_STAGES = [1, 2, 3, 4];
 async function assertAssignOpen(uid, no) {
   if (!stageClosed(no)) return;
-  if (LATE_FIRST_STAGES.includes(Number(no)) && !(await db().get(assignKey(uid, Number(no))))) return;
+  if (lateFirstOpen(no) && !(await db().get(assignKey(uid, Number(no))))) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha
   throw new HttpError(403, Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (31-oktyabr 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
 }
 

@@ -56,3 +56,9 @@ export function totalScore(items, form) {
   }
   return Math.round(sum * 100) / 100;
 }
+
+/** Muddatdan keyin hali yuklamagan talaba bir marta yuklay oladigan bosqichlar (50% jarima, chuqur AI tekshiruvi): 1–4 — muddatsiz, 5–7 — 2026-yil 10-dekabr 23:59 gacha. */
+export const LATE_FIRST_STAGES = [1, 2, 3, 4, 5, 6, 7];
+export const LATE_FIRST_END = new Date("2026-12-10T23:59:59+05:00");
+export const lateFirstOpen = (no, now = new Date()) => LATE_FIRST_STAGES.includes(Number(no)) && (Number(no) <= 4 || now <= LATE_FIRST_END);
+export const lateFirstLabel = (no) => (Number(no) >= 5 ? " (10-dekabr 23:59 gacha)" : "");
