@@ -182,7 +182,7 @@ const PERM_KEYS = PERMS.map((x) => x.key);
 const cleanPerms = (a) => (Array.isArray(a) ? [...new Set(a.map(String).filter((k) => PERM_KEYS.includes(k)))] : null);
 const hasPerm = (t, k) => !Array.isArray(t?.perms) || t.perms.includes(k);
 const PERM_RULES = [
-  [/^admin\/(students|duplicates|roster|roster-fails|guest-access)(\/|$)/, "students"],
+  [/^admin\/(students|duplicates|roster|roster-fails|guest-access|work-rules)(\/|$)/, "students"],
   [/^admin\/(results|scores|test-results|items|assignment-duplicates|security|penalty-report|evidence|rating|works|low-score)(\/|$)/, "results"],
   [/^admin\/(practice-reviews|self-study|labs|assignment|midterm|exams)(\/|$)/, "grading"],
   [/^admin\/(tasks|meets)(\/|$)/, "tasks"],
@@ -1183,7 +1183,7 @@ async function quizSubmit(req, topicId) {
   if (!topic || !canUseSubject(user, topic.subject) || !topic.quiz.length || topic.quiz.some((q) => !Number.isInteger(q.correct))) throw new HttpError(404, "Bu mavzu uchun test topilmadi");
   const b = await body(req);
   let answers = b.answers;
-  assertNotFrozen(user, topic);
+  await assertNotFrozen(user, topic);
   const planQ = isPlanStudent(user);
   // Rejali talabalar (Tadbirkorlik 141/142-23, Makro 231–233-24): mavzu testidan 20 ta savol aralashtirib beriladi
   const qIdx = planQ ? pickQuiz(user.id, topic) : topic.quiz.map((_, i) => i);
@@ -1383,6 +1383,8 @@ async function myAssignment(req) {
 const FIRST_UPLOAD_PENALTY = 50;
 // 1–4-bosqichlar: muddat tugagan, lekin hali yuklamagan talaba bir marta yuklay oladi — ish chuqur AI tekshiruvidan o'tadi va baho 50% kamaytiriladi
 async function assertAssignOpen(uid, no) {
+  const stu = await db().get(userKey(uid));
+  if (await applyWorkRule(stu, "assignment", "20 ballik topshiriqni yuklash")) return; // o'qituvchi ruxsati: muddat chetlab o'tiladi
   if (!stageClosed(no)) return;
   if (lateFirstOpen(no) && !(await db().get(assignKey(uid, Number(no))))) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha
   throw new HttpError(403, Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (31-oktyabr 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
@@ -1803,7 +1805,8 @@ async function taskUploadInit(req, id) {
   const user = await requireUser(req);
   const task = await visibleTask(user, id);
   const due = taskLib.dueDate(task);
-  if (due && new Date() > due && !task.allowLate) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
+  const ruleOpen = await applyWorkRule(user, "tasks", "Vazifalarni bajarish");
+  if (!ruleOpen && due && new Date() > due && !task.allowLate) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
   assertAttemptsLeft(await db().get(tsubKey(id, user.id)), user);
   const b = await body(req);
   const name = str(b.name, 200);
@@ -1839,7 +1842,8 @@ async function taskSubmit(req, id) {
   const task = await visibleTask(user, id);
   const due = taskLib.dueDate(task);
   const now = new Date();
-  if (due && now > due && !task.allowLate) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
+  const ruleOpen = await applyWorkRule(user, "tasks", "Vazifalarni bajarish");
+  if (!ruleOpen && due && now > due && !task.allowLate) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
   const b = await body(req);
   const text = str(b.text, 30000);
   const key = tsubKey(id, user.id);
@@ -2411,7 +2415,7 @@ async function practiceReview(req, topicId) {
     sub.open = openIdx.map((i) => sub.open[i]);
   }
   if (!sub || !canUseSubject(user, sub.topic.subject)) throw new HttpError(404, "Bu mavzu uchun amaliy mashg'ulot topilmadi");
-  assertNotFrozen(user, sub.topic);
+  await assertNotFrozen(user, sub.topic);
   const filled = sub.tasks.some((t) => t.attempted) || sub.open.some((o) => o.answer.trim().length >= 20) || sub.conclusion.trim().length >= 20;
   if (!filled) throw new HttpError(400, "Tekshirish uchun kamida bitta hisob-kitob yoki ochiq topshiriqni bajaring");
 
@@ -3242,7 +3246,8 @@ const qgradeKey = (uid, topicId, i) => `qgrade/${uid}/${topicId}/${i}`;
 const AI_WORK_DAILY = 30;
 
 /** 331–334-25: 30-noyabr 00:01 dan 1–7-mavzu topshiriqlari bloklanadi. */
-function assertNotFrozen(user, topic) {
+async function assertNotFrozen(user, topic) {
+  if (await applyWorkRule(user, "topic", "Mavzu topshiriqlarini bajarish")) return; // o'qituvchi ruxsat bergan: bloklash chetlab o'tiladi
   if (topic && isFrozen(user, topic.num)) throw new HttpError(403, freezeMsg(user, topic.num), "FROZEN");
 }
 
@@ -3251,7 +3256,7 @@ async function requireAiWork(req, topicId) {
   const topic = findTopic(topicId);
   if (!topic || !(usesAiWork(user) || isPlanStudent(user)) || topic.subject !== subjectOfGroup(user.group).key) throw new HttpError(403, "Bu bo'lim sizning guruhingiz uchun ochiq emas");
   const day = new Date().toISOString().slice(0, 10);
-  assertNotFrozen(user, topic);
+  await assertNotFrozen(user, topic);
   const lim = await bump(`ratelimit/aiwork/${user.id}/${day}`, 86_400_000, aiLimit(AI_WORK_DAILY));
   if (!lim.ok) throw aiLimitError(`Bugungi AI tekshiruvlar limiti (${aiLimit(AI_WORK_DAILY)} ta) tugadi — ertaga qayta urinib ko'ring.`);
   return { user, topic };
@@ -3294,7 +3299,7 @@ async function planQuizStart(req, topicId) {
   const user = await requireUser(req);
   const topic = findTopic(topicId);
   if (!topic || !isPlanStudent(user) || topic.subject !== subjectOfGroup(user.group).key) throw new HttpError(403, "Bu bo'lim sizning guruhingiz uchun ochiq emas");
-  assertNotFrozen(user, topic);
+  await assertNotFrozen(user, topic);
   if (!(await db().get(planKey("read", user.id, topicId)))) throw new HttpError(403, "Avval mavzuni to'liq o'qib chiqing");
   await finalizeExpiredQuestions(user.id, topic);
   for (const i of pickQuestions(user.id, topic)) if (!(await db().get(qgradeKey(user.id, topicId, i)))) throw new HttpError(403, "Avval barcha nazorat savollariga javob bering");
@@ -3712,6 +3717,87 @@ async function adminLowScoreSend(req) {
     try { await sendNoticeMail(to, `Mikroiqtisodiyot: ${String(r.total).replace(".", ",")} ball — ogohlantirish`, text); emailed++; } catch (e) { console.error("past ball xati:", e.message); failed++; }
   }
   return json({ ok: true, notices, emailed, noEmail, failed, skipped, mailEnabled: mailEnabled() });
+}
+
+// ---------- Ruxsat va cheklovlar: fan / guruh / talaba bo'yicha vazifa va topshiriqlarni bajarishga ruxsat yoki cheklash ----------
+// Qoida: { id, scope: "subject"|"group"|"student", subject, group?, userId?, kinds: ["topic","tasks","assignment"], mode: "allow"|"block", until?: "YYYY-MM-DD", note, by, at }
+// Ustuvorlik: talaba > guruh > fan. «allow» — muddat va bloklashlarni chetlab o'tib ochadi; «block» — bajarishni to'xtatadi.
+const WORK_KINDS = { topic: "Mavzu topshiriqlari (test, nazorat savollari, amaliy)", tasks: "Vazifalar (o'qituvchi topshiriqlari)", assignment: "20 ballik topshiriq" };
+async function loadWorkRules() { return (await db().get("settings/workrules"))?.rules || []; }
+const ruleActive = (r) => !r.until || todayTk() <= r.until;
+const ruleLevel = { student: 3, group: 2, subject: 1 };
+/** Shu talaba va ish turi uchun amaldagi qoida (eng aniq daraja ustun); yo'q bo'lsa — null. */
+async function workRuleFor(user, kind) {
+  if (!user || user.role !== "student") return null;
+  const subject = subjectOfGroup(user.group).key;
+  const hit = (await loadWorkRules()).filter((r) => r.kinds.includes(kind) && ruleActive(r) && r.subject === subject && ((r.scope === "student" && r.userId === user.id) || (r.scope === "group" && r.group === user.group) || r.scope === "subject"));
+  hit.sort((a, b) => ruleLevel[b.scope] - ruleLevel[a.scope] || (b.at || "").localeCompare(a.at || ""));
+  return hit[0] || null;
+}
+const blockedError = (r, what) => new HttpError(403, `${what} o'qituvchi tomonidan cheklangan${r.until ? ` (${r.until.split("-").reverse().join(".")} gacha)` : ""}.${r.note ? ` Izoh: ${r.note}` : ""}`, "BLOCKED");
+/** block → xato; allow → true (muddat va bloklashlar chetlab o'tiladi); qoida yo'q → false */
+async function applyWorkRule(user, kind, what) {
+  const r = await workRuleFor(user, kind);
+  if (!r) return false;
+  if (r.mode === "block") throw blockedError(r, what);
+  return true;
+}
+
+async function myWorkAccess(req) {
+  const user = await requireUser(req);
+  if (user.role !== "student") return json({ rules: [] });
+  const out = [];
+  for (const kind of Object.keys(WORK_KINDS)) { const r = await workRuleFor(user, kind); if (r) out.push({ kind, label: WORK_KINDS[kind], mode: r.mode, until: r.until || "", note: r.note || "" }); }
+  return json({ rules: out });
+}
+
+async function adminWorkRules(req) {
+  const t = await requireTeacher(req);
+  const subject = subjParam(new URL(req.url), t);
+  assertSubject(t, subject);
+  const rules = (await loadWorkRules()).filter((r) => r.subject === subject);
+  const users = new Map((await getMany("user/")).filter((u) => u.role === "student" && subjectOfGroup(u.group).key === subject).map((u) => [u.id, u]));
+  return json({ subject, kinds: WORK_KINDS, groups: groupsOfSubject(subject), rules: rules.map((r) => ({ ...r, studentName: r.userId ? users.get(r.userId)?.name || "" : "", active: ruleActive(r) })).sort((a, b) => (b.at || "").localeCompare(a.at || "")), students: [...users.values()].map((u) => ({ id: u.id, name: u.name, group: u.group })).sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)) });
+}
+
+async function adminWorkRuleAdd(req) {
+  const t = await requireTeacher(req);
+  const b = await body(req);
+  const subject = SUBJECTS.some((x) => x.key === b.subject) ? b.subject : "";
+  if (!subject) throw new HttpError(400, "Fanni tanlang");
+  assertSubject(t, subject);
+  const scope = ["subject", "group", "student"].includes(b.scope) ? b.scope : "";
+  if (!scope) throw new HttpError(400, "Kimga tegishli ekanini tanlang (fan, guruh yoki talaba)");
+  const kinds = (Array.isArray(b.kinds) ? b.kinds : []).filter((k) => k in WORK_KINDS);
+  if (!kinds.length) throw new HttpError(400, "Kamida bitta ish turini belgilang");
+  const mode = b.mode === "allow" ? "allow" : b.mode === "block" ? "block" : "";
+  if (!mode) throw new HttpError(400, "Ruxsat yoki cheklashni tanlang");
+  const rule = { id: newId().slice(0, 8), scope, subject, kinds, mode, note: str(b.note, 200), by: t.name, at: new Date().toISOString() };
+  const until = str(b.until, 10);
+  if (until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until))) throw new HttpError(400, "Sanani to'g'ri kiriting"); rule.until = until; }
+  if (scope === "group") {
+    rule.group = str(b.group, 60);
+    if (!groupsOfSubject(subject).includes(rule.group)) throw new HttpError(400, "Guruh bu fanga tegishli emas");
+  }
+  if (scope === "student") {
+    const u = await db().get(userKey(str(b.userId, 80)));
+    if (!u || u.role !== "student" || subjectOfGroup(u.group).key !== subject) throw new HttpError(400, "Talaba bu fanga tegishli emas");
+    rule.userId = u.id;
+  }
+  const rules = await loadWorkRules();
+  rules.push(rule);
+  await db().set("settings/workrules", { rules: rules.slice(-300), at: rule.at });
+  return json({ ok: true, rule });
+}
+
+async function adminWorkRuleDelete(req, id) {
+  const t = await requireTeacher(req);
+  const rules = await loadWorkRules();
+  const r = rules.find((x) => x.id === id);
+  if (!r) throw new HttpError(404, "Qoida topilmadi");
+  assertSubject(t, r.subject);
+  await db().set("settings/workrules", { rules: rules.filter((x) => x.id !== id), at: new Date().toISOString() });
+  return json({ ok: true });
 }
 
 async function computeScoreRows(subject, semNo) {
@@ -5171,6 +5257,10 @@ const routes = [
   ["GET", /^admin\/security$/, adminSecurity],
   ["GET", /^admin\/ai-budget$/, async (req) => { await requireTeacher(req); return json({ studentDaily: await studentSiteAiCap(), usedToday: (await peekHit(studentSiteAiKey(), 86_400_000)).n }); }],
   ["PUT", /^admin\/ai-budget$/, async (req) => { requireFullTeacher(await requireTeacher(req)); const b = await body(req); const v = Math.round(Number(b.studentDaily)); if (!Number.isFinite(v) || v < 0 || v > 100000) throw new HttpError(400, "0 dan 100000 gacha son kiriting"); await db().set("settings/ai", { studentDaily: v, at: new Date().toISOString() }); return json({ studentDaily: v, usedToday: (await peekHit(studentSiteAiKey(), 86_400_000)).n }); }],
+  ["GET", /^work-access$/, myWorkAccess],
+  ["GET", /^admin\/work-rules$/, adminWorkRules],
+  ["POST", /^admin\/work-rules$/, adminWorkRuleAdd],
+  ["DELETE", /^admin\/work-rules\/([\w-]+)$/, adminWorkRuleDelete],
   ["GET", /^notices$/, myNotices],
   ["POST", /^notices\/([\w-]+)\/read$/, readNotice],
   ["GET", /^admin\/low-score$/, adminLowScorePreview],

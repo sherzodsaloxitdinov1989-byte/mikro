@@ -132,6 +132,17 @@ async function noticeBanner(user) {
   main.before(bar);
 }
 
+/** O'qituvchi bergan ruxsat yoki cheklov (fan/guruh/talaba bo'yicha): talabaga sariq ogohlantirish sifatida ko'rsatiladi. */
+async function accessBanner(user) {
+  document.getElementById("access-banner")?.remove();
+  if (!user || user.role !== "student") return;
+  let d;
+  try { d = await api.get("work-access"); } catch { return; }
+  if (!d.rules?.length || document.getElementById("access-banner")) return;
+  const fmt = (u) => (u ? ` (${u.split("-").reverse().join(".")} gacha)` : "");
+  main.before(h("div", { id: "access-banner", class: "stack", style: { margin: "8px 12px" } }, d.rules.map((r) => h("div", { class: "alert alert-warn" }, r.mode === "allow" ? `✅ ${r.label}: o'qituvchi sizga bajarishga ruxsat berdi${fmt(r.until)}.` : `⛔ ${r.label}: o'qituvchi tomonidan cheklangan${fmt(r.until)}.`, r.note ? ` ${r.note}` : ""))));
+}
+
 function roleReturnBar(user) {
   document.getElementById("role-return")?.remove();
   if (!user?.linkedTeacher) return;
@@ -166,6 +177,7 @@ function renderNav() {
   roleReturnBar(user);
   freezeBanner(user);
   noticeBanner(user);
+  accessBanner(user);
   if (!user?.linkedTeacher) document.body.style.paddingTop = "";
   // Pastki qism: boshqa fan talabasiga asosiy fan darsligi haqidagi ma'lumot ko'rsatilmaydi
   const foot = document.querySelector(".footer-inner");

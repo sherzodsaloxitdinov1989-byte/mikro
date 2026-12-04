@@ -34,11 +34,12 @@ const GROUPS = [
   ["live", "🎮 Interaktiv dars", 280],
 ];
 // Bo'lim → huquq (server bilan bir xil guruhlar). Ro'yxatda yo'q bo'limlar (umumiy ko'rinish, fanlar) har doim ochiq.
-const PERM_OF = { students: "students", roster: "students", forms: "students", guest: "students", works: "results", results: "results", scores: "results", items: "results", dups: "results", security: "results", practice: "grading", labs: "grading", "self-study": "grading", assignment: "grading", exams: "grading", tasks: "tasks", meets: "tasks", slides: "content", videos: "content", voices: "content", testbank: "content", live: "content", questions: "questions", alerts: "system", storage: "system" };
+const PERM_OF = { students: "students", roster: "students", forms: "students", guest: "students", access: "students", works: "results", results: "results", scores: "results", items: "results", dups: "results", security: "results", practice: "grading", labs: "grading", "self-study": "grading", assignment: "grading", exams: "grading", tasks: "tasks", meets: "tasks", slides: "content", videos: "content", voices: "content", testbank: "content", live: "content", questions: "questions", alerts: "system", storage: "system" };
 const permOk = (key) => !Array.isArray(session.user?.perms) || !PERM_OF[key] || session.user.perms.includes(PERM_OF[key]);
 const SECTIONS = [
   { key: "practice", needsContent: true, icon: "🤖", title: "Amaliy mashg'ulotlar (AI)", group: "class", desc: "Talabalarning amaliy mashg'ulot natijalari, AI bahosi va feedbacki; o'qituvchi bahosi va izohi.", meta: (o) => `${o.practiceReviews} ta tekshiruv${o.avgPracticeScore !== null ? ` · o'rtacha ${o.avgPracticeScore}/10` : ""}` },
   COURSE.features.lab && { key: "labs", needsContent: true, icon: "🔬", title: "Laboratoriya hisobotlari", group: "class", desc: "Kompleks tahlil loyihalarini 9 mezonli 100 ballik rubrika bilan baholash.", badge: (o) => o.labs.submitted && [`${o.labs.submitted} ta yangi`, "warn"], meta: (o) => `${o.labs.graded} tasi baholangan` },
+  { key: "access", icon: "🚦", title: "Ruxsat va cheklovlar", group: "class", desc: "Fan, guruh yoki alohida talaba uchun vazifalar, mavzu topshiriqlari va 20 ballik topshiriqni bajarishga ruxsat berish yoki cheklash (muddati bilan)." },
   { key: "works", icon: "📂", title: "Talabalar ishlari (guruhlar bo'yicha)", group: "class", desc: "Talabalar bajargan va topshirgan barcha ishlar: nazorat savollari javoblari, testlar, amaliy va Word masalalar, 20 ballik topshiriq, vazifalar — fan va guruh bo'yicha, har bir talaba kesimida." },
   !Array.isArray(session.user?.subjects) && { key: "aiqueue", icon: "🤖", title: "AI tekshiruvlari (navbat)", group: "class", desc: "Talabalar yuklagan ishlar: nazorat savollari, Word masalalar, amaliy mashg'ulotlar, 20 ballik topshiriq va vazifalar — AI tekshiruvini shu yerdan o'tkazasiz." },
   { key: "tasks", icon: "🗂️", title: "Topshiriq yaratish", group: "class", desc: "Platformaning o'zida yangi topshiriq yarating: shart, kimga beriladi, muddat, ball va AI mezonlari. Talabalar ishlarini baholang." },
@@ -609,7 +610,7 @@ async function alertsView(el) {
 
 export async function render(el, tab = "", param) {
   const content = h("div");
-  const views = { "": overview, practice: practiceReviews, labs: labProjects, slides: slidesManager, videos: videosManager, live: (el) => mount(el, createForm()), items: testsHome, students, "self-study": selfStudy, assignment: assignmentView, teachers: teachersView, forms: formsView, guest: guestView, aiqueue: aiQueueView, works: worksView, security: securityView, alerts: alertsView, questions: questionsView, results: allResultsView, exams: examsView, scores: scoresView, dups: dupsView, storage: storageView, testbank: testbankView, tasks: tasksView, subjects: subjectsView, roster: (el) => rosterPage.render(el), meets: meetsView };
+  const views = { "": overview, practice: practiceReviews, labs: labProjects, slides: slidesManager, videos: videosManager, live: (el) => mount(el, createForm()), items: testsHome, students, "self-study": selfStudy, assignment: assignmentView, teachers: teachersView, forms: formsView, guest: guestView, aiqueue: aiQueueView, works: worksView, access: accessView, security: securityView, alerts: alertsView, questions: questionsView, results: allResultsView, exams: examsView, scores: scoresView, dups: dupsView, storage: storageView, testbank: testbankView, tasks: tasksView, subjects: subjectsView, roster: (el) => rosterPage.render(el), meets: meetsView };
   let view = views[tab || ""];
   if (!view) throw new Error("Bo'lim topilmadi");
   // Panelga kirganda (sessiyada birinchi marta) fanlar alohida ko'rsatiladi — fanni tanlab, so'ng shu fan paneliga o'tiladi
@@ -1479,6 +1480,50 @@ async function teachersView(el) {
 
 
 // ---------------- Ta'lim shakllari: kunduzgi va masofaviy bo'limlar ----------------
+
+/** Ruxsat va cheklovlar: fan / guruh / talaba uchun vazifa va topshiriqlarni bajarishga ruxsat yoki cheklash. */
+async function accessView(el) {
+  const box = h("div", { class: "stack" });
+  const draw = async () => {
+    let d;
+    try { d = await api.get(`admin/work-rules?subject=${SUBJECT_KEY}`); } catch (e) { return box.replaceChildren(h("div", { class: "alert alert-error" }, e.message)); }
+    const kinds = Object.entries(d.kinds).filter(([k]) => k !== "assignment" || d.subject === "mikro");
+    const scope = h("select", {}, h("option", { value: "subject" }, "Butun fan (barcha guruhlar)"), h("option", { value: "group" }, "Alohida guruh"), h("option", { value: "student" }, "Alohida talaba"));
+    const group = h("select", {}, d.groups.map((g) => h("option", { value: g }, g)));
+    const stud = h("select", {}, d.students.map((x) => h("option", { value: x.id }, `${x.group} — ${x.name}`)));
+    const mode = h("select", {}, h("option", { value: "allow" }, "✅ Ruxsat berish (muddat va bloklash chetlab o'tiladi)"), h("option", { value: "block" }, "⛔ Cheklash (bajarib bo'lmaydi)"));
+    const until = h("input", { type: "date" });
+    const note = h("input", { placeholder: "Talabaga izoh (ixtiyoriy)", maxlength: 200, style: { minWidth: "260px" } });
+    const boxes = kinds.map(([k, label]) => ({ k, label, cb: h("input", { type: "checkbox" }) }));
+    const sync = () => { group.style.display = scope.value === "group" ? "" : "none"; stud.style.display = scope.value === "student" ? "" : "none"; };
+    scope.addEventListener("change", sync);
+    sync();
+    const SCOPE = { subject: "Butun fan", group: "Guruh", student: "Talaba" };
+    box.replaceChildren(
+      h("div", { class: "alert alert-info small" }, "Qoida eng aniq darajada ishlaydi: talaba > guruh > fan. «Ruxsat» muddati tugagan yoki bloklangan ishlarni ham ochadi (masalan, 20 ballik topshiriq muddatidan keyin); «Cheklash» esa bajarishni to'xtatadi. Muddat kiritilsa, shu sanadan (23:59) keyin qoida o'zi o'chadi."),
+      h("div", { class: "card stack" }, h("h3", {}, `Yangi qoida — ${d.subject}`),
+        h("div", { class: "row wrap", style: { gap: "8px" } }, scope, group, stud),
+        h("div", { class: "stack" }, h("b", {}, "Qaysi ishlar uchun?"), boxes.map((b) => h("label", { class: "check" }, b.cb, " ", b.label))),
+        h("div", { class: "row wrap", style: { gap: "8px", alignItems: "center" } }, mode, h("label", {}, "Muddat (gacha): ", until), note),
+        h("div", { class: "row end" }, h("button", { class: "btn", onclick: async () => {
+          try {
+            await api.post("admin/work-rules", { subject: d.subject, scope: scope.value, group: group.value, userId: stud.value, kinds: boxes.filter((b) => b.cb.checked).map((b) => b.k), mode: mode.value, until: until.value || "", note: note.value });
+            toast("Qoida qo'shildi", "ok");
+            draw();
+          } catch (e) { toast(e.message, "error"); }
+        } }, "➕ Qoida qo'shish"))),
+      h("div", { class: "card table-wrap" }, h("h3", {}, `Amaldagi qoidalar (${d.rules.length})`),
+        d.rules.length ? h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Kimga", "Ish turlari", "Holat", "Muddat", "Izoh", "Kim qo'ygan", ""].map((x) => h("th", {}, x)))),
+          h("tbody", {}, d.rules.map((r) => h("tr", { style: r.active ? {} : { opacity: 0.5 } },
+            h("td", {}, h("b", {}, SCOPE[r.scope]), h("div", { class: "muted" }, r.scope === "group" ? r.group : r.scope === "student" ? `${r.studentName}` : "")),
+            h("td", {}, r.kinds.map((k) => d.kinds[k]?.split(" (")[0] || k).join(", ")),
+            h("td", {}, r.mode === "allow" ? h("span", { class: "badge badge-ok" }, "✅ Ruxsat") : h("span", { class: "badge badge-warn" }, "⛔ Cheklangan"), !r.active && h("div", { class: "muted" }, "muddati tugagan")),
+            h("td", {}, r.until ? r.until.split("-").reverse().join(".") : "muddatsiz"), h("td", { class: "small" }, r.note || "—"), h("td", { class: "small" }, `${r.by || ""}${r.at ? ` · ${fmtDate(r.at)}` : ""}`),
+            h("td", {}, h("button", { class: "btn small ghost danger", onclick: async () => { if (!(await confirmDialog("Qoida o'chirilsinmi?"))) return; try { await api.del(`admin/work-rules/${r.id}`); draw(); } catch (e) { toast(e.message, "error"); } } }, "🗑")))))) : h("p", { class: "muted" }, "Hozircha qoida yo'q: barcha ishlar odatdagi muddat va qoidalar bo'yicha ishlaydi.")));
+  };
+  mount(el, box);
+  draw();
+}
 
 /** Talabalar ishlari: fan → guruh → talaba; har bir talabaning topshirgan barcha ishlari (matn, fayl, ball, holat). */
 async function worksView(el) {
