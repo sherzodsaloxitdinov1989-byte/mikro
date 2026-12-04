@@ -182,7 +182,7 @@ const PERM_KEYS = PERMS.map((x) => x.key);
 const cleanPerms = (a) => (Array.isArray(a) ? [...new Set(a.map(String).filter((k) => PERM_KEYS.includes(k)))] : null);
 const hasPerm = (t, k) => !Array.isArray(t?.perms) || t.perms.includes(k);
 const PERM_RULES = [
-  [/^admin\/(students|duplicates|roster|roster-fails|guest-access|work-rules)(\/|$)/, "students"],
+  [/^admin\/(students|duplicates|roster|roster-fails|guest-access|work-rules|work-cleanup)(\/|$)/, "students"],
   [/^admin\/(results|scores|test-results|items|assignment-duplicates|security|penalty-report|evidence|rating|works|low-score)(\/|$)/, "results"],
   [/^admin\/(practice-reviews|self-study|labs|assignment|midterm|exams)(\/|$)/, "grading"],
   [/^admin\/(tasks|meets)(\/|$)/, "tasks"],
@@ -3813,6 +3813,62 @@ async function adminWorkRuleDelete(req, id) {
   return json({ ok: true });
 }
 
+// ---------- Cheklov vaqtida bajarilgan ishlarni tozalash (bosh o'qituvchi): tanlangan fan, guruhlar, mavzular va sanadan keyin yuklangan ishlar ----------
+async function freezeCleanupScan(b) {
+  const subject = SUBJECTS.some((x) => x.key === b.subject) ? b.subject : SUBJECTS[0].key;
+  const groups = (Array.isArray(b.groups) ? b.groups : []).map(String).filter((g) => groupsOfSubject(subject).includes(g));
+  if (!groups.length) throw new HttpError(400, "Kamida bitta guruhni tanlang");
+  const from = Number(b.topicFrom), to = Number(b.topicTo);
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) throw new HttpError(400, "Mavzular oralig'i noto'g'ri");
+  const since = new Date(String(b.since || ""));
+  if (Number.isNaN(since.getTime())) throw new HttpError(400, "Boshlanish vaqti noto'g'ri");
+  const sinceIso = since.toISOString();
+  const inRange = (id) => { const t = findTopic(id); return t && t.subject === subject && t.num >= from && t.num <= to; };
+  const users = (await getMany("user/")).filter((u) => u.role === "student" && groups.includes(u.group));
+  const items = []; // { kind, userId, name, group, topic, at, detail, del: async () => ... }
+  for (const u of users) {
+    const [qs, prs, prog] = await Promise.all([getEntries(`qgrade/${u.id}/`), getMany(`practicereview/${u.id}/`), db().get(`progress/${u.id}`)]);
+    for (const [k, v] of qs) {
+      const topicId = k.split("/")[2];
+      if (!inRange(topicId) || !(v.at >= sinceIso)) continue;
+      items.push({ kind: "question", userId: u.id, name: u.name, group: u.group, topic: findTopic(topicId).num, at: v.at, detail: `Nazorat savoli ${Number(k.split("/")[3]) + 1}: ${v.score ?? "kutilmoqda"}`, del: () => db().del(k) });
+    }
+    for (const r of prs) {
+      if (!inRange(r.topicId) || !(r.createdAt >= sinceIso)) continue;
+      items.push({ kind: "practice", userId: u.id, name: u.name, group: u.group, topic: findTopic(r.topicId).num, at: r.createdAt, detail: r.docx ? `Word yechim ${r.docx.name}` : "Amaliy javoblar", del: async () => { await db().del(practiceReviewKey(u.id, r.topicId, r.id)); if (r.docx) await db().del(`practicedoc/${r.topicId}/${u.id}`); } });
+    }
+    for (const [tid, st] of Object.entries(prog?.topics || {})) {
+      if (!inRange(tid) || !st.quizAttempts || !((st.quizAt || "") >= sinceIso)) continue;
+      const single = st.quizAttempts <= 1; // bir urinish: butunlay shu vaqtda bajarilgan; ko'p urinishda avvalgi natijani ajratib bo'lmaydi — o'tkazib yuboriladi
+      items.push({ kind: "quiz", userId: u.id, name: u.name, group: u.group, topic: findTopic(tid).num, at: st.quizAt, detail: `Mavzu testi: ${st.quiz ?? 0}%${single ? "" : ` (${st.quizAttempts} urinish — qo'lda ko'rib chiqing)`}`, skip: !single, del: async () => { const key = `progress/${u.id}`; const pr = await db().get(key); const t = pr?.topics?.[tid]; if (t) { for (const f of ["quiz", "quizAttempts", "quizFirst", "quizLast", "quizAt", "quizIntegrity"]) delete t[f]; await db().set(key, pr); } } });
+    }
+  }
+  items.sort((a, c) => a.group.localeCompare(c.group) || a.name.localeCompare(c.name) || (a.at || "").localeCompare(c.at || ""));
+  return { subject, groups, topicFrom: from, topicTo: to, since: sinceIso, items };
+}
+
+async function adminFreezeCleanupPreview(req) {
+  const t = requireFullTeacher(await requireTeacher(req));
+  const b = await body(req);
+  const r = await freezeCleanupScan(b);
+  assertSubject(t, r.subject);
+  return json({ ...r, items: r.items.map(({ del, ...x }) => x) });
+}
+
+async function adminFreezeCleanupRun(req) {
+  const t = requireFullTeacher(await requireTeacher(req));
+  const b = await body(req);
+  const r = await freezeCleanupScan(b);
+  assertSubject(t, r.subject);
+  if (b.confirm !== "tozalash") throw new HttpError(400, "Tasdiqlash uchun «tozalash» deb yozing");
+  let removed = 0, skipped = 0;
+  const students = new Set();
+  for (const it of r.items) { if (it.skip) { skipped++; continue; } await it.del(); removed++; students.add(it.userId); }
+  scoreCache.clear();
+  await securityAlert(req, "freeze_cleanup", "high", "Cheklov vaqtida bajarilgan ishlar o'chirildi", `${t.name}: ${r.subject}, ${r.groups.join(", ")}, ${r.topicFrom}–${r.topicTo}-mavzular, ${r.since} dan keyin yuklangan ${removed} ta ish (${students.size} talaba) o'chirildi.`, `${r.subject}/${r.since}`, 60_000).catch(() => {});
+  return json({ ok: true, removed, skipped, students: students.size });
+}
+
 async function computeScoreRows(subject, semNo) {
   const sems = semestersOfSubject(subject);
   const sem = sems.find((s) => s.no === semNo) || sems[0];
@@ -5271,6 +5327,8 @@ const routes = [
   ["GET", /^admin\/ai-budget$/, async (req) => { await requireTeacher(req); return json({ studentDaily: await studentSiteAiCap(), usedToday: (await peekHit(studentSiteAiKey(), 86_400_000)).n }); }],
   ["PUT", /^admin\/ai-budget$/, async (req) => { requireFullTeacher(await requireTeacher(req)); const b = await body(req); const v = Math.round(Number(b.studentDaily)); if (!Number.isFinite(v) || v < 0 || v > 100000) throw new HttpError(400, "0 dan 100000 gacha son kiriting"); await db().set("settings/ai", { studentDaily: v, at: new Date().toISOString() }); return json({ studentDaily: v, usedToday: (await peekHit(studentSiteAiKey(), 86_400_000)).n }); }],
   ["GET", /^work-access$/, myWorkAccess],
+  ["POST", /^admin\/work-cleanup\/preview$/, adminFreezeCleanupPreview],
+  ["POST", /^admin\/work-cleanup\/run$/, adminFreezeCleanupRun],
   ["GET", /^admin\/work-rules$/, adminWorkRules],
   ["POST", /^admin\/work-rules$/, adminWorkRuleAdd],
   ["DELETE", /^admin\/work-rules\/([\w-]+)$/, adminWorkRuleDelete],

@@ -1533,8 +1533,42 @@ async function accessView(el) {
             h("td", {}, r.from ? `${r.from.split("-").reverse().join(".")} dan` : "darhol", r.until ? h("div", { class: "muted" }, `${r.until.split("-").reverse().join(".")} gacha`) : null), h("td", { class: "small" }, r.note || "—"), h("td", { class: "small" }, `${r.by || ""}${r.at ? ` · ${fmtDate(r.at)}` : ""}`),
             h("td", {}, h("button", { class: "btn small ghost danger", onclick: async () => { if (!(await confirmDialog("Qoida o'chirilsinmi?"))) return; try { await api.del(`admin/work-rules/${r.id}`); draw(); } catch (e) { toast(e.message, "error"); } } }, "🗑")))))) : h("p", { class: "muted" }, "Hozircha qoida yo'q: barcha ishlar odatdagi muddat va qoidalar bo'yicha ishlaydi.")));
   };
-  mount(el, box);
+  mount(el, box, !Array.isArray(session.user?.subjects) ? cleanupCard() : null);
   draw();
+}
+
+/** Cheklov vaqtida (masalan, tasodifan ochilib qolganda) bajarilgan ishlarni topish va o'chirish: faqat bosh o'qituvchi. */
+function cleanupCard() {
+  const groups = (subjectByKey(SUBJECT_KEY)?.groups?.length ? subjectByKey(SUBJECT_KEY).groups : (COURSE_ALL.groups || [])).filter((g) => subjectOfGroup(g).key === SUBJECT_KEY);
+  const defaultGroups = SUBJECT_KEY === "mikro" ? ["331-25", "332-25", "333-25", "334-25"] : [];
+  const gBoxes = groups.map((g) => ({ g, cb: h("input", { type: "checkbox", checked: defaultGroups.includes(g) }) }));
+  const from = h("input", { type: "number", min: 1, value: 1, style: { width: "70px" } });
+  const to = h("input", { type: "number", min: 1, value: 7, style: { width: "70px" } });
+  const since = h("input", { type: "datetime-local", value: "2026-11-30T00:01" });
+  const out = h("div", { class: "stack" });
+  let last = null;
+  const payload = () => ({ subject: SUBJECT_KEY, groups: gBoxes.filter((x) => x.cb.checked).map((x) => x.g), topicFrom: Number(from.value), topicTo: Number(to.value), since: new Date(`${since.value}:00+05:00`).toISOString() });
+  const KIND = { question: "Nazorat savoli", practice: "Amaliy/Word", quiz: "Mavzu testi" };
+  const csv = () => downloadFile("tozalanadigan-ishlar-zaxira.csv", toCSV([["Guruh", "Talaba", "Mavzu", "Turi", "Vaqt (UTC)", "Tafsilot"], ...last.items.map((i) => [i.group, i.name, i.topic, KIND[i.kind], i.at, i.detail])]));
+  const scan = async () => {
+    out.replaceChildren(loading());
+    try { last = await api.post("admin/work-cleanup/preview", payload()); } catch (e) { return out.replaceChildren(h("div", { class: "alert alert-error" }, e.message)); }
+    const del = last.items.filter((i) => !i.skip);
+    out.replaceChildren(
+      h("div", { class: `alert ${last.items.length ? "alert-warn" : "alert-success"}` }, last.items.length ? `${last.items.length} ta ish topildi (${new Set(last.items.map((i) => i.userId)).size} talaba). O'chiriladigan: ${del.length}${last.items.length - del.length ? `, qo'lda ko'rib chiqiladigan: ${last.items.length - del.length}` : ""}.` : "Bu shartlarga mos ish topilmadi."),
+      last.items.length > 0 && h("div", { class: "table-wrap", style: { maxHeight: "320px", overflow: "auto" } }, h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Guruh", "Talaba", "Mavzu", "Turi", "Vaqt", "Tafsilot"].map((x) => h("th", {}, x)))), h("tbody", {}, last.items.map((i) => h("tr", { style: i.skip ? { opacity: 0.6 } : {} }, h("td", {}, i.group), h("td", {}, i.name), h("td", {}, i.topic), h("td", {}, KIND[i.kind]), h("td", { class: "small" }, fmtDate(i.at)), h("td", { class: "small" }, i.detail)))))),
+      del.length > 0 && h("div", { class: "row wrap", style: { gap: "8px" } }, h("button", { class: "btn ghost", onclick: csv }, "⬇ Zaxira nusxa (Excel)"), h("button", { class: "btn danger", onclick: async () => {
+        csv(); // o'chirishdan oldin zaxira nusxa avtomatik yuklanadi
+        const typed = prompt(`DIQQAT: ${del.length} ta ish BUTUNLAY o'chiriladi va qaytarib bo'lmaydi (zaxira nusxa yuklab olindi).\n\nTasdiqlash uchun «tozalash» deb yozing:`);
+        if (typed !== "tozalash") return typed !== null && toast("Tasdiqlanmadi — o'chirilmadi", "error");
+        try { const r = await api.post("admin/work-cleanup/run", { ...payload(), confirm: typed }); toast(`${r.removed} ta ish o'chirildi (${r.students} talaba)${r.skipped ? `, ${r.skipped} tasi qo'lda ko'rib chiqish uchun qoldi` : ""}`, "ok"); scan(); } catch (e) { toast(e.message, "error"); }
+      } }, `🗑 ${del.length} ta ishni o'chirish`)));
+  };
+  return h("div", { class: "card stack" }, h("h3", {}, "🧹 Cheklov vaqtida bajarilgan ishlarni tozalash"),
+    h("p", { class: "muted small" }, "Mavzu topshiriqlari (nazorat savollari, testlar, amaliy/Word) tanlangan guruhlar va mavzular bo'yicha ko'rsatilgan vaqtdan keyin yuklangan bo'lsa, ularni topib o'chiradi. Avval «Ko'rish» bilan ro'yxatni tekshiring; o'chirishdan oldin zaxira nusxa yuklab olinadi. Ko'rsatilgan vaqtdan oldin bajarilgan ishlar tegilmaydi."),
+    h("div", { class: "row wrap", style: { gap: "10px", alignItems: "center" } }, h("b", {}, "Guruhlar:"), gBoxes.map((x) => h("label", { class: "check" }, x.cb, " ", x.g))),
+    h("div", { class: "row wrap", style: { gap: "10px", alignItems: "center" } }, "Mavzular:", from, "–", to, h("label", {}, " Shu vaqtdan keyin yuklangan (Toshkent): ", since), h("button", { class: "btn", onclick: scan }, "🔍 Ko'rish")),
+    out);
 }
 
 /** Talabalar ishlari: fan → guruh → talaba; har bir talabaning topshirgan barcha ishlari (matn, fayl, ball, holat). */
