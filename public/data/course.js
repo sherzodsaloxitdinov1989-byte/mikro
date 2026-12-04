@@ -319,8 +319,10 @@ export const FREEZES = [
   { groups: ["331-25", "332-25", "333-25", "334-25"], subject: "Mikroiqtisodiyot", topics: [11, 11], at: "2026-12-23T23:59:00+05:00", label: "23-dekabr 23:59", works: W_PRACTICE, note: "(20 ballik topshiriq bunga kirmaydi.)" },
   // Tadbirkorlik asoslari (141-23, 142-23): 1–10-mavzular 30-noyabr 00:01 dan faqat o'qish uchun
   { groups: ["141-23", "142-23"], subject: "Tadbirkorlik asoslari", topics: [1, 10], at: "2026-11-30T00:01:00+05:00", label: "30-noyabr 00:01", works: W_TOPIC, note: "(Biznes-reja topshirig'i va oraliq nazorat testlari bunga kirmaydi.)" },
-  // Makroiqtisodiyot (231-24, 232-24, 233-24): 1–17-mavzular 30-noyabr 00:01 dan faqat o'qish uchun
-  { groups: ["231-24", "232-24", "233-24"], subject: "Makroiqtisodiyot", topics: [1, 17], at: "2026-11-30T00:01:00+05:00", label: "30-noyabr 00:01", works: "mavzu testi, nazorat savollari va masalalarni", note: "(Oraliq nazorat testlari bunga kirmaydi.)" },
+  // Makroiqtisodiyot (231-24, 232-24, 233-24): 1–17-mavzular darhol faqat o'qish uchun; 18-mavzu 5-dekabr, 19–20-mavzular 23-dekabr 23:59 da yopiladi
+  { groups: ["231-24", "232-24", "233-24"], subject: "Makroiqtisodiyot", topics: [1, 17], at: "2026-12-01T00:00:00+05:00", label: "hozirdan", since: "hozirdan", works: "mavzu testi, nazorat savollari va masalalarni", note: "(Oraliq nazorat testlari bunga kirmaydi.)" },
+  { groups: ["231-24", "232-24", "233-24"], subject: "Makroiqtisodiyot", topics: [18, 18], at: "2026-12-05T23:59:00+05:00", label: "5-dekabr 23:59", works: "mavzu testi, nazorat savollari va masalalarni", note: "(Oraliq nazorat testlari bunga kirmaydi.)" },
+  { groups: ["231-24", "232-24", "233-24"], subject: "Makroiqtisodiyot", topics: [19, 20], at: "2026-12-23T23:59:00+05:00", label: "23-dekabr 23:59", works: "mavzu testi, nazorat savollari va masalalarni", note: "(Oraliq nazorat testlari bunga kirmaydi.)" },
 ];
 const FREEZE_GROUPS = [...new Set(FREEZES.flatMap((f) => f.groups))];
 export const inFreeze = (user) => Boolean(user) && user.role === "student" && FREEZE_GROUPS.includes(user.group);
