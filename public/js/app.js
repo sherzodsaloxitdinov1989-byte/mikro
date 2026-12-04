@@ -140,7 +140,7 @@ async function accessBanner(user) {
   try { d = await api.get("work-access"); } catch { return; }
   if (!d.rules?.length || document.getElementById("access-banner")) return;
   const fmt = (u) => (u ? ` (${u.split("-").reverse().join(".")} gacha)` : "");
-  main.before(h("div", { id: "access-banner", class: "stack", style: { margin: "8px 12px" } }, d.rules.map((r) => h("div", { class: "alert alert-warn" }, r.mode === "allow" ? `✅ ${r.label}: o'qituvchi sizga bajarishga ruxsat berdi${fmt(r.until)}.` : `⛔ ${r.label}: o'qituvchi tomonidan cheklangan${fmt(r.until)}.`, r.note ? ` ${r.note}` : ""))));
+  main.before(h("div", { id: "access-banner", class: "stack", style: { margin: "8px 12px" } }, d.rules.map((r) => h("div", { class: "alert alert-warn" }, `${r.mode === "allow" ? "✅" : "⛔"} ${r.label}${r.topics?.length ? ` — ${r.topics.join(", ")}-mavzu` : ""}: ` + (r.mode === "allow" ? `o'qituvchi sizga bajarishga ruxsat berdi${fmt(r.until)}.` : `o'qituvchi tomonidan cheklangan${fmt(r.until)}.`), r.note ? ` ${r.note}` : ""))));
 }
 
 function roleReturnBar(user) {

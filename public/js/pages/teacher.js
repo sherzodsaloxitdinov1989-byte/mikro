@@ -1498,6 +1498,14 @@ async function accessView(el) {
     const until = h("input", { type: "date" });
     const note = h("input", { placeholder: "Talabaga izoh (ixtiyoriy)", maxlength: 200, style: { minWidth: "260px" } });
     const boxes = kinds.map(([k, label]) => ({ k, label, cb: h("input", { type: "checkbox" }) }));
+    // Mavzu topshiriqlari belgilanganda qaysi mavzular uchun ekanini tanlash (bo'sh — barcha mavzular)
+    const tBoxes = TOPICS.map((t) => ({ num: t.num, cb: h("input", { type: "checkbox" }), t }));
+    const tAll = h("input", { type: "checkbox", checked: true, onchange: () => tBoxes.forEach((x) => (x.cb.checked = false)) });
+    tBoxes.forEach((x) => x.cb.addEventListener("change", () => { if (x.cb.checked) tAll.checked = false; else if (!tBoxes.some((y) => y.cb.checked)) tAll.checked = true; }));
+    const topicsBox = h("div", { class: "stack", style: { display: "none" } }, h("b", {}, "Qaysi mavzular uchun?"), h("label", { class: "check" }, tAll, " ", h("b", {}, "Barcha mavzular")),
+      h("div", { class: "row wrap", style: { gap: "6px 14px" } }, tBoxes.map((x) => h("label", { class: "check", title: x.t.title }, x.cb, ` ${x.num}-mavzu`))));
+    const topicBoxItem = boxes.find((b) => b.k === "topic");
+    if (topicBoxItem) topicBoxItem.cb.addEventListener("change", () => (topicsBox.style.display = topicBoxItem.cb.checked ? "" : "none"));
     const sync = () => { group.style.display = scope.value === "group" ? "" : "none"; stud.style.display = scope.value === "student" ? "" : "none"; };
     scope.addEventListener("change", sync);
     sync();
@@ -1507,10 +1515,11 @@ async function accessView(el) {
       h("div", { class: "card stack" }, h("h3", {}, `Yangi qoida — ${d.subject}`),
         h("div", { class: "row wrap", style: { gap: "8px" } }, scope, group, stud),
         h("div", { class: "stack" }, h("b", {}, "Qaysi ishlar uchun?"), boxes.map((b) => h("label", { class: "check" }, b.cb, " ", b.label))),
+        topicsBox,
         h("div", { class: "row wrap", style: { gap: "8px", alignItems: "center" } }, mode, h("label", {}, "Muddat (gacha): ", until), note),
         h("div", { class: "row end" }, h("button", { class: "btn", onclick: async () => {
           try {
-            const r0 = await api.post("admin/work-rules", { subject: d.subject, scope: scope.value, groups: gBoxes.filter((x) => x.cb.checked).map((x) => x.g), userId: stud.value, kinds: boxes.filter((b) => b.cb.checked).map((b) => b.k), mode: mode.value, until: until.value || "", note: note.value });
+            const r0 = await api.post("admin/work-rules", { subject: d.subject, scope: scope.value, groups: gBoxes.filter((x) => x.cb.checked).map((x) => x.g), userId: stud.value, kinds: boxes.filter((b) => b.cb.checked).map((b) => b.k), topics: tAll.checked ? [] : tBoxes.filter((x) => x.cb.checked).map((x) => x.num), mode: mode.value, until: until.value || "", note: note.value });
             toast(r0.count > 1 ? `${r0.count} ta guruh uchun qoida qo'shildi` : "Qoida qo'shildi", "ok");
             draw();
           } catch (e) { toast(e.message, "error"); }
@@ -1519,7 +1528,7 @@ async function accessView(el) {
         d.rules.length ? h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Kimga", "Ish turlari", "Holat", "Muddat", "Izoh", "Kim qo'ygan", ""].map((x) => h("th", {}, x)))),
           h("tbody", {}, d.rules.map((r) => h("tr", { style: r.active ? {} : { opacity: 0.5 } },
             h("td", {}, h("b", {}, SCOPE[r.scope]), h("div", { class: "muted" }, r.scope === "group" ? r.group : r.scope === "student" ? `${r.studentName}` : "")),
-            h("td", {}, r.kinds.map((k) => d.kinds[k]?.split(" (")[0] || k).join(", ")),
+            h("td", {}, r.kinds.map((k) => d.kinds[k]?.split(" (")[0] || k).join(", "), r.topics?.length > 0 && h("div", { class: "muted" }, `Mavzular: ${r.topics.join(", ")}`)),
             h("td", {}, r.mode === "allow" ? h("span", { class: "badge badge-ok" }, "✅ Ruxsat") : h("span", { class: "badge badge-warn" }, "⛔ Cheklangan"), !r.active && h("div", { class: "muted" }, "muddati tugagan")),
             h("td", {}, r.until ? r.until.split("-").reverse().join(".") : "muddatsiz"), h("td", { class: "small" }, r.note || "—"), h("td", { class: "small" }, `${r.by || ""}${r.at ? ` · ${fmtDate(r.at)}` : ""}`),
             h("td", {}, h("button", { class: "btn small ghost danger", onclick: async () => { if (!(await confirmDialog("Qoida o'chirilsinmi?"))) return; try { await api.del(`admin/work-rules/${r.id}`); draw(); } catch (e) { toast(e.message, "error"); } } }, "🗑")))))) : h("p", { class: "muted" }, "Hozircha qoida yo'q: barcha ishlar odatdagi muddat va qoidalar bo'yicha ishlaydi.")));

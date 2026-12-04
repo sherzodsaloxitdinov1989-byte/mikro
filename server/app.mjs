@@ -3247,7 +3247,7 @@ const AI_WORK_DAILY = 30;
 
 /** 331–334-25: 30-noyabr 00:01 dan 1–7-mavzu topshiriqlari bloklanadi. */
 async function assertNotFrozen(user, topic) {
-  if (await applyWorkRule(user, "topic", "Mavzu topshiriqlarini bajarish")) return; // o'qituvchi ruxsat bergan: bloklash chetlab o'tiladi
+  if (await applyWorkRule(user, "topic", "Mavzu topshiriqlarini bajarish", topic?.num)) return; // o'qituvchi ruxsat bergan: bloklash chetlab o'tiladi
   if (topic && isFrozen(user, topic.num)) throw new HttpError(403, freezeMsg(user, topic.num), "FROZEN");
 }
 
@@ -3727,17 +3727,17 @@ async function loadWorkRules() { return (await db().get("settings/workrules"))?.
 const ruleActive = (r) => !r.until || todayTk() <= r.until;
 const ruleLevel = { student: 3, group: 2, subject: 1 };
 /** Shu talaba va ish turi uchun amaldagi qoida (eng aniq daraja ustun); yo'q bo'lsa — null. */
-async function workRuleFor(user, kind) {
+async function workRuleFor(user, kind, topicNum = null) {
   if (!user || user.role !== "student") return null;
   const subject = subjectOfGroup(user.group).key;
-  const hit = (await loadWorkRules()).filter((r) => r.kinds.includes(kind) && ruleActive(r) && r.subject === subject && ((r.scope === "student" && r.userId === user.id) || (r.scope === "group" && r.group === user.group) || r.scope === "subject"));
+  const hit = (await loadWorkRules()).filter((r) => r.kinds.includes(kind) && ruleActive(r) && r.subject === subject && (!r.topics?.length || kind !== "topic" || topicNum == null || r.topics.includes(Number(topicNum))) && ((r.scope === "student" && r.userId === user.id) || (r.scope === "group" && r.group === user.group) || r.scope === "subject"));
   hit.sort((a, b) => ruleLevel[b.scope] - ruleLevel[a.scope] || (b.at || "").localeCompare(a.at || ""));
   return hit[0] || null;
 }
-const blockedError = (r, what) => new HttpError(403, `${what} o'qituvchi tomonidan cheklangan${r.until ? ` (${r.until.split("-").reverse().join(".")} gacha)` : ""}.${r.note ? ` Izoh: ${r.note}` : ""}`, "BLOCKED");
+const blockedError = (r, what) => new HttpError(403, `${what}${r.topics?.length ? ` (${r.topics.join(", ")}-mavzu)` : ""} o'qituvchi tomonidan cheklangan${r.until ? ` (${r.until.split("-").reverse().join(".")} gacha)` : ""}.${r.note ? ` Izoh: ${r.note}` : ""}`, "BLOCKED");
 /** block → xato; allow → true (muddat va bloklashlar chetlab o'tiladi); qoida yo'q → false */
-async function applyWorkRule(user, kind, what) {
-  const r = await workRuleFor(user, kind);
+async function applyWorkRule(user, kind, what, topicNum = null) {
+  const r = await workRuleFor(user, kind, topicNum);
   if (!r) return false;
   if (r.mode === "block") throw blockedError(r, what);
   return true;
@@ -3747,7 +3747,7 @@ async function myWorkAccess(req) {
   const user = await requireUser(req);
   if (user.role !== "student") return json({ rules: [] });
   const out = [];
-  for (const kind of Object.keys(WORK_KINDS)) { const r = await workRuleFor(user, kind); if (r) out.push({ kind, label: WORK_KINDS[kind], mode: r.mode, until: r.until || "", note: r.note || "" }); }
+  for (const kind of Object.keys(WORK_KINDS)) { const r = await workRuleFor(user, kind); if (r) out.push({ kind, label: WORK_KINDS[kind], mode: r.mode, until: r.until || "", note: r.note || "", topics: r.topics || [] }); }
   return json({ rules: out });
 }
 
@@ -3773,6 +3773,8 @@ async function adminWorkRuleAdd(req) {
   const mode = b.mode === "allow" ? "allow" : b.mode === "block" ? "block" : "";
   if (!mode) throw new HttpError(400, "Ruxsat yoki cheklashni tanlang");
   const base = { scope, subject, kinds, mode, note: str(b.note, 200), by: t.name, at: new Date().toISOString() };
+  // Mavzu topshiriqlari uchun: qaysi mavzular (bo'sh — barcha mavzular)
+  if (kinds.includes("topic")) { const nums = [...new Set((Array.isArray(b.topics) ? b.topics : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 99))].sort((a, c) => a - c); if (nums.length) base.topics = nums; }
   const until = str(b.until, 10);
   if (until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until))) throw new HttpError(400, "Sanani to'g'ri kiriting"); base.until = until; }
   const made = [];
