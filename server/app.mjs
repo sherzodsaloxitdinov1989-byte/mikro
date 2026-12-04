@@ -3724,17 +3724,20 @@ async function adminLowScoreSend(req) {
 // Ustuvorlik: talaba > guruh > fan. «allow» — muddat va bloklashlarni chetlab o'tib ochadi; «block» — bajarishni to'xtatadi.
 const WORK_KINDS = { topic: "Mavzu topshiriqlari (test, nazorat savollari, amaliy)", tasks: "Vazifalar (o'qituvchi topshiriqlari)", assignment: "20 ballik topshiriq" };
 async function loadWorkRules() { return (await db().get("settings/workrules"))?.rules || []; }
-const ruleActive = (r) => !r.until || todayTk() <= r.until;
+// Muddat: `from` — qoida shu sanadan (00:00) boshlab kuchga kiradi; (eski qoidalarda `until` — shu sanagacha)
+const ruleStarted = (r) => !r.from || todayTk() >= r.from;
+const ruleActive = (r) => ruleStarted(r) && (!r.until || todayTk() <= r.until);
+const dmy = (d) => d.split("-").reverse().join(".");
 const ruleLevel = { student: 3, group: 2, subject: 1 };
 /** Shu talaba va ish turi uchun amaldagi qoida (eng aniq daraja ustun); yo'q bo'lsa — null. */
-async function workRuleFor(user, kind, topicNum = null) {
+async function workRuleFor(user, kind, topicNum = null, { upcoming = false } = {}) {
   if (!user || user.role !== "student") return null;
   const subject = subjectOfGroup(user.group).key;
-  const hit = (await loadWorkRules()).filter((r) => r.kinds.includes(kind) && ruleActive(r) && r.subject === subject && (!r.topics?.length || kind !== "topic" || topicNum == null || r.topics.includes(Number(topicNum))) && ((r.scope === "student" && r.userId === user.id) || (r.scope === "group" && r.group === user.group) || r.scope === "subject"));
+  const hit = (await loadWorkRules()).filter((r) => r.kinds.includes(kind) && (upcoming ? !ruleStarted(r) && (!r.until || todayTk() <= r.until) : ruleActive(r)) && r.subject === subject && (!r.topics?.length || kind !== "topic" || topicNum == null || r.topics.includes(Number(topicNum))) && ((r.scope === "student" && r.userId === user.id) || (r.scope === "group" && r.group === user.group) || r.scope === "subject"));
   hit.sort((a, b) => ruleLevel[b.scope] - ruleLevel[a.scope] || (b.at || "").localeCompare(a.at || ""));
   return hit[0] || null;
 }
-const blockedError = (r, what) => new HttpError(403, `${what}${r.topics?.length ? ` (${r.topics.join(", ")}-mavzu)` : ""} o'qituvchi tomonidan cheklangan${r.until ? ` (${r.until.split("-").reverse().join(".")} gacha)` : ""}.${r.note ? ` Izoh: ${r.note}` : ""}`, "BLOCKED");
+const blockedError = (r, what) => new HttpError(403, `${what}${r.topics?.length ? ` (${r.topics.join(", ")}-mavzu)` : ""} o'qituvchi tomonidan cheklangan${r.from ? ` (${dmy(r.from)} dan)` : ""}${r.until ? ` (${dmy(r.until)} gacha)` : ""}.${r.note ? ` Izoh: ${r.note}` : ""}`, "BLOCKED");
 /** block → xato; allow → true (muddat va bloklashlar chetlab o'tiladi); qoida yo'q → false */
 async function applyWorkRule(user, kind, what, topicNum = null) {
   const r = await workRuleFor(user, kind, topicNum);
@@ -3747,7 +3750,12 @@ async function myWorkAccess(req) {
   const user = await requireUser(req);
   if (user.role !== "student") return json({ rules: [] });
   const out = [];
-  for (const kind of Object.keys(WORK_KINDS)) { const r = await workRuleFor(user, kind); if (r) out.push({ kind, label: WORK_KINDS[kind], mode: r.mode, until: r.until || "", note: r.note || "", topics: r.topics || [] }); }
+  for (const kind of Object.keys(WORK_KINDS)) {
+    const r = await workRuleFor(user, kind);
+    if (r) out.push({ kind, label: WORK_KINDS[kind], mode: r.mode, from: r.from || "", until: r.until || "", note: r.note || "", topics: r.topics || [], upcoming: false });
+    const u = await workRuleFor(user, kind, null, { upcoming: true }); // hali boshlanmagan qoida: talabaga oldindan ogohlantirish
+    if (u) out.push({ kind, label: WORK_KINDS[kind], mode: u.mode, from: u.from || "", until: u.until || "", note: u.note || "", topics: u.topics || [], upcoming: true });
+  }
   return json({ rules: out });
 }
 
@@ -3757,7 +3765,7 @@ async function adminWorkRules(req) {
   assertSubject(t, subject);
   const rules = (await loadWorkRules()).filter((r) => r.subject === subject);
   const users = new Map((await getMany("user/")).filter((u) => u.role === "student" && subjectOfGroup(u.group).key === subject).map((u) => [u.id, u]));
-  return json({ subject, kinds: WORK_KINDS, groups: groupsOfSubject(subject), rules: rules.map((r) => ({ ...r, studentName: r.userId ? users.get(r.userId)?.name || "" : "", active: ruleActive(r) })).sort((a, b) => (b.at || "").localeCompare(a.at || "")), students: [...users.values()].map((u) => ({ id: u.id, name: u.name, group: u.group })).sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)) });
+  return json({ subject, kinds: WORK_KINDS, groups: groupsOfSubject(subject), rules: rules.map((r) => ({ ...r, studentName: r.userId ? users.get(r.userId)?.name || "" : "", active: ruleActive(r), waiting: !ruleStarted(r) })).sort((a, b) => (b.at || "").localeCompare(a.at || "")), students: [...users.values()].map((u) => ({ id: u.id, name: u.name, group: u.group })).sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name)) });
 }
 
 async function adminWorkRuleAdd(req) {
@@ -3775,8 +3783,8 @@ async function adminWorkRuleAdd(req) {
   const base = { scope, subject, kinds, mode, note: str(b.note, 200), by: t.name, at: new Date().toISOString() };
   // Mavzu topshiriqlari uchun: qaysi mavzular (bo'sh — barcha mavzular)
   if (kinds.includes("topic")) { const nums = [...new Set((Array.isArray(b.topics) ? b.topics : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 99))].sort((a, c) => a - c); if (nums.length) base.topics = nums; }
-  const until = str(b.until, 10);
-  if (until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until))) throw new HttpError(400, "Sanani to'g'ri kiriting"); base.until = until; }
+  const from = str(b.from, 10);
+  if (from) { if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || Number.isNaN(Date.parse(from))) throw new HttpError(400, "Sanani to'g'ri kiriting"); base.from = from; }
   const made = [];
   if (scope === "group") {
     // Bir nechta guruhni birdaniga tanlash mumkin: har bir guruh uchun alohida qoida yaratiladi
