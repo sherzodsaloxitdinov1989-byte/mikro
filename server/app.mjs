@@ -1803,7 +1803,7 @@ async function taskUploadInit(req, id) {
   const user = await requireUser(req);
   const task = await visibleTask(user, id);
   const due = taskLib.dueDate(task);
-  if (due && new Date() > due && !task.allowLate) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
+  if (due && new Date() > due) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
   assertAttemptsLeft(await db().get(tsubKey(id, user.id)), user);
   const b = await body(req);
   const name = str(b.name, 200);
@@ -1839,7 +1839,7 @@ async function taskSubmit(req, id) {
   const task = await visibleTask(user, id);
   const due = taskLib.dueDate(task);
   const now = new Date();
-  if (due && now > due && !task.allowLate) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
+  if (due && now > due) throw new HttpError(403, "Bu topshiriqning muddati tugagan, endi qabul qilinmaydi");
   const b = await body(req);
   const text = str(b.text, 30000);
   const key = tsubKey(id, user.id);

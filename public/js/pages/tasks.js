@@ -72,7 +72,7 @@ export async function renderTask(el, id) {
   if (!task) return mount(el, emptyState("🧭", "Topshiriq topilmadi", "U o'chirilgan yoki sizga tegishli emas.", h("a", { class: "btn", href: "#/tasks" }, "Vazifalarga qaytish")));
   const now = new Date(res.now);
   const sub = task.sub;
-  const closed = task.due && !task.allowLate && now > new Date(`${task.due}T23:59:59+05:00`);
+  const closed = task.due && now > new Date(`${task.due}T23:59:59+05:00`); // muddatdan keyin bajarib ham, yuklab ham bo'lmaydi
   const limit = (task.maxAttempts || 3) + (sub?.extraAttempts || 0); // javob yuborish urinishlari
   const used = sub?.attempts || 0;
   const left = Math.max(0, limit - used);
@@ -328,7 +328,7 @@ function openImport(data, reload) {
       try {
         await api.post("admin/tasks", {
           subject: SUBJECT_KEY, title: d.title, description: d.description, max: d.max > 0 ? d.max : Number(defMax.value) || 10, due: due.value, semester: 0, mode: mode.value,
-          allowLate: true, aiEnabled: aiOn.checked, published: published.checked,
+          allowLate: false, aiEnabled: aiOn.checked, published: published.checked,
           forms: formBoxes.filter((x) => x.box.checked).map((x) => x.f.key),
           groups: SUBJECT_KEY === "mikro" ? [] : groupsOfSubject(SUBJECT_KEY),
           rubric: d.rubric, reference: d.reference,
@@ -354,7 +354,6 @@ function openBuilder(task, data, reload) {
   const due = h("input", { type: "date", value: t.due });
   const semester = h("select", {}, h("option", { value: 0 }, "Belgilanmagan"), [1, 2, 3, 4, 5, 6, 7, 8].map((n) => h("option", { value: n, selected: t.semester === n }, `${n}-semestr`)));
   const mode = h("select", {}, Object.entries(MODES).map(([k, v]) => h("option", { value: k, selected: t.mode === k }, v)));
-  const allowLate = h("input", { type: "checkbox", checked: t.allowLate });
   const aiOn = h("input", { type: "checkbox", checked: t.aiEnabled });
   const published = h("input", { type: "checkbox", checked: t.published });
   const rubric = h("textarea", { rows: 3, maxlength: 3000, placeholder: "AI uchun ko'rsatma (talabaga ko'rsatilmaydi). Masalan: formulani to'g'ri qo'llaganiga e'tibor ber." }, t.rubric);
@@ -394,7 +393,7 @@ function openBuilder(task, data, reload) {
       h("label", { class: "field" }, h("span", {}, "Topshirish muddati"), due),
       h("label", { class: "field" }, h("span", {}, "Semestr"), semester),
       h("label", { class: "field" }, h("span", {}, "Talaba nima yuboradi"), mode)),
-    chk(allowLate, "Muddatdan keyin ham qabul qilinsin (kech deb belgilanadi)"),
+    h("p", { class: "muted small" }, "⏰ Muddat tugagach (shu kuni 23:59 dan keyin) talabalar vazifani bajara ham, yuklay ham olmaydi."),
     h("div", { class: "card stack" },
       chk(aiOn, h("b", {}, "AI tekshiruvi yoqilgan")),
       h("p", { class: "small muted" }, "AI mezonlar bo'yicha 100 ballik baho beradi, tizim uni maksimal ballga o'tkazib, o'qituvchiga taklif sifatida ko'rsatadi. Yakuniy ballni o'zingiz qo'yasiz."),
@@ -409,7 +408,7 @@ function openBuilder(task, data, reload) {
         e.target.disabled = true;
         const payload = {
           subject: task?.subject || SUBJECT_KEY, title: title.value, description: description.value, max: Number(max.value), due: due.value, semester: Number(semester.value), mode: mode.value,
-          allowLate: allowLate.checked, aiEnabled: aiOn.checked, published: published.checked,
+          allowLate: false, aiEnabled: aiOn.checked, published: published.checked,
           forms: formBoxes.filter((x) => x.box.checked).map((x) => x.f.key), groups: groupBoxes.filter((x) => x.box.checked).map((x) => x.g),
           criteria: crit.map((c) => ({ name: c.name, max: Number(c.max) })), rubric: rubric.value, reference: reference.value,
         };

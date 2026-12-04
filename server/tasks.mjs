@@ -61,7 +61,7 @@ export function normalizeTask(b, { formKeys, groups }) {
       groups: subjGroups,
       semester,
       due,
-      allowLate: b.allowLate !== false,
+      allowLate: false, // muddatdan keyin bajarish va yuklash imkoniyati yo'q
       max,
       mode: SUBMIT_MODES.includes(b.mode) ? b.mode : "any",
       published: Boolean(b.published),
