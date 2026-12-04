@@ -3772,22 +3772,25 @@ async function adminWorkRuleAdd(req) {
   if (!kinds.length) throw new HttpError(400, "Kamida bitta ish turini belgilang");
   const mode = b.mode === "allow" ? "allow" : b.mode === "block" ? "block" : "";
   if (!mode) throw new HttpError(400, "Ruxsat yoki cheklashni tanlang");
-  const rule = { id: newId().slice(0, 8), scope, subject, kinds, mode, note: str(b.note, 200), by: t.name, at: new Date().toISOString() };
+  const base = { scope, subject, kinds, mode, note: str(b.note, 200), by: t.name, at: new Date().toISOString() };
   const until = str(b.until, 10);
-  if (until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until))) throw new HttpError(400, "Sanani to'g'ri kiriting"); rule.until = until; }
+  if (until) { if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until))) throw new HttpError(400, "Sanani to'g'ri kiriting"); base.until = until; }
+  const made = [];
   if (scope === "group") {
-    rule.group = str(b.group, 60);
-    if (!groupsOfSubject(subject).includes(rule.group)) throw new HttpError(400, "Guruh bu fanga tegishli emas");
-  }
-  if (scope === "student") {
+    // Bir nechta guruhni birdaniga tanlash mumkin: har bir guruh uchun alohida qoida yaratiladi
+    const groups = [...new Set((Array.isArray(b.groups) ? b.groups : b.group ? [b.group] : []).map((g) => str(g, 60)))];
+    if (!groups.length) throw new HttpError(400, "Kamida bitta guruhni tanlang");
+    for (const g of groups) if (!groupsOfSubject(subject).includes(g)) throw new HttpError(400, `${g} guruhi bu fanga tegishli emas`);
+    for (const g of groups) made.push({ id: newId().slice(0, 8), ...base, group: g });
+  } else if (scope === "student") {
     const u = await db().get(userKey(str(b.userId, 80)));
     if (!u || u.role !== "student" || subjectOfGroup(u.group).key !== subject) throw new HttpError(400, "Talaba bu fanga tegishli emas");
-    rule.userId = u.id;
-  }
+    made.push({ id: newId().slice(0, 8), ...base, userId: u.id });
+  } else made.push({ id: newId().slice(0, 8), ...base });
   const rules = await loadWorkRules();
-  rules.push(rule);
-  await db().set("settings/workrules", { rules: rules.slice(-300), at: rule.at });
-  return json({ ok: true, rule });
+  rules.push(...made);
+  await db().set("settings/workrules", { rules: rules.slice(-500), at: base.at });
+  return json({ ok: true, count: made.length, rule: made[0] });
 }
 
 async function adminWorkRuleDelete(req, id) {

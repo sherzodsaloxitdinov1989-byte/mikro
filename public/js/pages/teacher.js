@@ -1489,7 +1489,10 @@ async function accessView(el) {
     try { d = await api.get(`admin/work-rules?subject=${SUBJECT_KEY}`); } catch (e) { return box.replaceChildren(h("div", { class: "alert alert-error" }, e.message)); }
     const kinds = Object.entries(d.kinds).filter(([k]) => k !== "assignment" || d.subject === "mikro");
     const scope = h("select", {}, h("option", { value: "subject" }, "Butun fan (barcha guruhlar)"), h("option", { value: "group" }, "Alohida guruh"), h("option", { value: "student" }, "Alohida talaba"));
-    const group = h("select", {}, d.groups.map((g) => h("option", { value: g }, g)));
+    // Bir nechta guruhni belgilash mumkin
+    const gBoxes = d.groups.map((g) => ({ g, cb: h("input", { type: "checkbox" }) }));
+    const gAll = h("input", { type: "checkbox", onchange: () => gBoxes.forEach((x) => (x.cb.checked = gAll.checked)) });
+    const group = h("div", { class: "row wrap", style: { gap: "10px", alignItems: "center" } }, h("label", { class: "check" }, gAll, " ", h("b", {}, "Hammasi")), gBoxes.map((x) => h("label", { class: "check" }, x.cb, " ", x.g)));
     const stud = h("select", {}, d.students.map((x) => h("option", { value: x.id }, `${x.group} — ${x.name}`)));
     const mode = h("select", {}, h("option", { value: "allow" }, "✅ Ruxsat berish (muddat va bloklash chetlab o'tiladi)"), h("option", { value: "block" }, "⛔ Cheklash (bajarib bo'lmaydi)"));
     const until = h("input", { type: "date" });
@@ -1507,8 +1510,8 @@ async function accessView(el) {
         h("div", { class: "row wrap", style: { gap: "8px", alignItems: "center" } }, mode, h("label", {}, "Muddat (gacha): ", until), note),
         h("div", { class: "row end" }, h("button", { class: "btn", onclick: async () => {
           try {
-            await api.post("admin/work-rules", { subject: d.subject, scope: scope.value, group: group.value, userId: stud.value, kinds: boxes.filter((b) => b.cb.checked).map((b) => b.k), mode: mode.value, until: until.value || "", note: note.value });
-            toast("Qoida qo'shildi", "ok");
+            const r0 = await api.post("admin/work-rules", { subject: d.subject, scope: scope.value, groups: gBoxes.filter((x) => x.cb.checked).map((x) => x.g), userId: stud.value, kinds: boxes.filter((b) => b.cb.checked).map((b) => b.k), mode: mode.value, until: until.value || "", note: note.value });
+            toast(r0.count > 1 ? `${r0.count} ta guruh uchun qoida qo'shildi` : "Qoida qo'shildi", "ok");
             draw();
           } catch (e) { toast(e.message, "error"); }
         } }, "➕ Qoida qo'shish"))),
