@@ -132,18 +132,6 @@ async function noticeBanner(user) {
   main.before(bar);
 }
 
-/** O'qituvchi bergan ruxsat yoki cheklov (fan/guruh/talaba bo'yicha): talabaga sariq ogohlantirish sifatida ko'rsatiladi. */
-async function accessBanner(user) {
-  document.getElementById("access-banner")?.remove();
-  if (!user || user.role !== "student") return;
-  let d;
-  try { d = await api.get("work-access"); } catch { return; }
-  if (!d.rules?.length || document.getElementById("access-banner")) return;
-  const dm = (u) => u.split("-").reverse().join(".");
-  const fmt = (r) => `${r.from ? ` (${dm(r.from)} dan)` : ""}${r.until ? ` (${dm(r.until)} gacha)` : ""}`;
-  main.before(h("div", { id: "access-banner", class: "stack", style: { margin: "8px 12px" } }, d.rules.map((r) => h("div", { class: "alert alert-warn" }, `${r.upcoming ? "⏳" : r.mode === "allow" ? "✅" : "⛔"} ${r.label}${r.topics?.length ? ` — ${r.topics.join(", ")}-mavzu` : ""}: ` + (r.upcoming ? (r.mode === "allow" ? `${dm(r.from)} dan boshlab o'qituvchi sizga bajarishga ruxsat beradi${r.until ? ` (${dm(r.until)} gacha)` : ""}.` : `${dm(r.from)} dan boshlab bajarish cheklanadi${r.until ? ` (${dm(r.until)} gacha)` : ""}. Bajarmagan ishlaringizni shu sanagacha topshiring.`) : r.mode === "allow" ? `o'qituvchi sizga bajarishga ruxsat berdi${fmt(r)}.` : `o'qituvchi tomonidan cheklangan${fmt(r)}.`), r.note ? ` ${r.note}` : ""))));
-}
-
 function roleReturnBar(user) {
   document.getElementById("role-return")?.remove();
   if (!user?.linkedTeacher) return;
@@ -178,7 +166,6 @@ function renderNav() {
   roleReturnBar(user);
   freezeBanner(user);
   noticeBanner(user);
-  accessBanner(user);
   if (!user?.linkedTeacher) document.body.style.paddingTop = "";
   // Pastki qism: boshqa fan talabasiga asosiy fan darsligi haqidagi ma'lumot ko'rsatilmaydi
   const foot = document.querySelector(".footer-inner");
