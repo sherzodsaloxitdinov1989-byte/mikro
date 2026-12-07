@@ -3,7 +3,7 @@ import { h, mount, errorBox, toast } from "./ui.js";
 import { session, api } from "./api.js";
 import { maybeShowOwnKeyGuide } from "./ai-key-guide.js";
 window.addEventListener("ai:need-key", (e) => maybeShowOwnKeyGuide(e.detail || ""));
-import { inFreeze, freezeBannerText, userHasContent, usesAiWork, isPlanStudent, hasProblemPart, isGuestGroup, subjectOfGroup, SUBJECTS, hasAssignment, hasExam, teacherSubjects } from "../data/course.js";
+import { inFreeze, freezeBannerText, examPrepText, userHasContent, usesAiWork, isPlanStudent, hasProblemPart, isGuestGroup, subjectOfGroup, SUBJECTS, hasAssignment, hasExam, teacherSubjects } from "../data/course.js";
 import { watch, transition, initTopbar } from "./motion.js";
 import { initTools } from "./search.js";
 import { initLightbox } from "./media.js";
@@ -113,6 +113,13 @@ function freezeBanner(user) {
   main.before(bar);
 }
 
+function examPrepBanner(user) {
+  document.getElementById("exam-prep-banner")?.remove();
+  const t = examPrepText(user);
+  if (!t) return;
+  main.before(h("div", { id: "exam-prep-banner", class: "alert alert-info", style: { margin: "8px 12px", textAlign: "center" } }, t));
+}
+
 /** O'qituvchi yuborgan o'qilmagan xabarlar (past ball ogohlantirishi va h.k.): sahifa tepasida ko'rsatiladi. */
 let noticeFetchedAt = 0;
 async function noticeBanner(user) {
@@ -165,6 +172,7 @@ function renderNav() {
   if (stu && isGuestGroup(user.group)) items = items.filter(([href]) => ["#/topics", "#/tasks"].includes(href)); // vaqtincha kirish: faqat mavzular va o'qituvchi topshirig'i
   roleReturnBar(user);
   freezeBanner(user);
+  examPrepBanner(user);
   noticeBanner(user);
   if (!user?.linkedTeacher) document.body.style.paddingTop = "";
   // Pastki qism: boshqa fan talabasiga asosiy fan darsligi haqidagi ma'lumot ko'rsatilmaydi

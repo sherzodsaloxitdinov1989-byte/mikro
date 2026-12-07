@@ -2,6 +2,7 @@
 // Test belgilangan vaqtda ochiladi; talaba boshlagan paytdan boshlab `durationMin` daqiqa beriladi (server hisoblaydi).
 import { BANK as MAKRO1 } from "./exam-bank-makro1.mjs";
 import { BANK as MAKRO2 } from "./exam-bank-makro2.mjs";
+import { BANK as MAKRO3 } from "./exam-bank-makro3.mjs";
 import { BANK as MIKRO1 } from "./exam-bank-mikro1.mjs";
 import { BANK as TB1 } from "./exam-bank-tb1.mjs";
 
@@ -23,7 +24,7 @@ export const EXAMS = [
     id: "makro-2-oraliq",
     slot: 1, // ball jadvalida 1-nazorat o'rnida hisoblanadi
     subject: "makro",
-    title: "Makroiqtisodiyot — 2-oraliq nazorat",
+    title: "Makroiqtisodiyot — 1-oraliq nazorat (1–14-mavzular)",
     groups: ["231-24", "232-24", "233-24"],
     startsAt: "2026-11-10T08:50:00+05:00",
     closesAt: "2026-11-10T23:59:00+05:00",
@@ -31,6 +32,19 @@ export const EXAMS = [
     count: 30,
     topics: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
     bank: MAKRO2,
+  },
+  {
+    id: "makro-3-oraliq",
+    slot: 2, // ball jadvalida 2-nazorat o'rnida hisoblanadi
+    subject: "makro",
+    title: "Makroiqtisodiyot — 2-oraliq nazorat (1–18-mavzular)",
+    groups: ["231-24", "232-24", "233-24"],
+    startsAt: "2026-12-15T08:40:00+05:00",
+    closesAt: "2026-12-15T23:59:00+05:00",
+    durationMin: 50,
+    count: 30,
+    topics: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+    bank: MAKRO3,
   },
   {
     id: "mikro-1-oraliq",

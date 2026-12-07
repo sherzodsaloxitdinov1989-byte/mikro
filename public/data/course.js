@@ -355,6 +355,12 @@ export const extendedTaskDue = (user, due) => (user && user.role === "student" &
 export const EXAM_GROUPS = ["231-24", "232-24", "233-24", "331-25", "332-25", "333-25", "334-25", "141-23", "142-23"];
 export const hasExam = (group) => EXAM_GROUPS.includes(group);
 
+/** Nazorat testiga tayyorlanish ogohlantirishlari: test tugaguncha talabaga sahifa tepasida ko'rsatiladi. */
+export const EXAM_PREP = [
+  { groups: ["231-24", "232-24", "233-24"], endsAt: "2026-12-15T23:59:00+05:00", text: "📝 Makroiqtisodiyot 2-oraliq nazorat testi 2026-yil 15-dekabr kuni soat 08:40 da ochiladi (1–18-mavzular). Testni boshlaganingizdan so'ng 50 daqiqa vaqt beriladi, 30 ta savol: ~70% nazariy, ~30% murakkab masala. Hozirdan 1–18-mavzular matnini takrorlang, formulalar va masalalarni qayta yechib chiqing. Test paytida boshqa oynaga o'tish, ekran surati olish va nusxalash qayd etiladi va ballni kamaytiradi. Internet va qurilmangiz tayyor bo'lsin." },
+];
+export const examPrepText = (user, now = Date.now()) => (user && user.role === "student" ? EXAM_PREP.filter((e) => e.groups.includes(user.group) && now < new Date(e.endsAt).getTime()).map((e) => e.text).join(" ") : "");
+
 /** Fanga biriktirilgan guruhlar (asosiy fan — hech bir boshqa fanga biriktirilmagan barcha guruhlar). */
 export const groupsOfSubject = (key) => {
   const s = subjectByKey(key) || SUBJECTS[0];
