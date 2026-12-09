@@ -5,6 +5,7 @@ import { BANK as MAKRO2 } from "./exam-bank-makro2.mjs";
 import { BANK as MAKRO3 } from "./exam-bank-makro3.mjs";
 import { BANK as MIKRO1 } from "./exam-bank-mikro1.mjs";
 import { BANK as MIKRO2 } from "./exam-bank-mikro2.mjs";
+import { BANK as MIKRO2H } from "./exam-bank-mikro2-hard.mjs";
 import { BANK as TB1 } from "./exam-bank-tb1.mjs";
 
 export const EXAMS = [
@@ -75,7 +76,9 @@ export const EXAMS = [
     durationMin: 60,
     count: 30,
     topics: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    bank: MIKRO2,
+    // 0–399: hamma guruhlar uchun; 400–599 (h:1): faqat hardGroups uchun murakkab savollar (indekslar o'zgarmaydi — faqat oxiriga qo'shiladi)
+    hardGroups: ["331-25", "332-25"],
+    bank: [...MIKRO2, ...MIKRO2H.map((x) => ({ ...x, h: 1 }))],
   },
   {
     id: "tb-1-oraliq",
@@ -112,9 +115,10 @@ export function shuffle(arr) {
 }
 
 /** Talaba uchun variant: har mavzudan teng ulushda (masalan, 25 savol / 6 mavzu → 4 tadan + 1 qo'shimcha), savollar va variantlar tartibi aralashtiriladi. */
-export function buildVariant(exam) {
+export function buildVariant(exam, group) {
+  const hard = Boolean(exam.hardGroups?.includes(group)); // murakkab variant: faqat hardGroups guruhlariga, faqat murakkab savollardan
   const byTopic = new Map();
-  exam.bank.forEach((b, i) => (byTopic.get(b.t) || byTopic.set(b.t, []).get(b.t)).push(i));
+  exam.bank.forEach((b, i) => { if (Boolean(b.h) === hard || !exam.hardGroups) (byTopic.get(b.t) || byTopic.set(b.t, []).get(b.t)).push(i); });
   const topics = exam.topics.filter((t) => byTopic.has(t));
   const base = Math.floor(exam.count / topics.length);
   const extra = exam.count - base * topics.length;
@@ -123,7 +127,7 @@ export function buildVariant(exam) {
   const picked = [];
   if (exam.bank.some((b) => b.k === "pr")) {
     // Bazaning ~30% i masala: variantda ham masalalar ulushi taxminan 30% (25 savolda 7–8 ta), mavzular bo'yicha tarqatiladi
-    const P = Math.round(exam.count * 0.3) - rnd(2); // 8 yoki 7
+    const P = Math.round(exam.count * (hard ? 0.37 : 0.3)) - rnd(2); // oddiy: 9 yoki 8; murakkab: 11 yoki 10
     const pt = topics.filter((t) => byTopic.get(t).some((i) => exam.bank[i].k === "pr")); // masalasi bor mavzular
     const probs = new Map(topics.map((t) => [t, 0]));
     for (const t of pt) probs.set(t, Math.floor(P / pt.length));

@@ -3022,7 +3022,7 @@ async function examStart(req, id) {
   if (st === "soon") throw new HttpError(403, `Test hali boshlanmagan. Boshlanish vaqti: ${startIso.slice(0, 10)} soat ${startIso.slice(11, 16)}`);
   if (st === "closed") throw new HttpError(403, "Test vaqti tugagan");
   const now = Date.now();
-  rec = { examId: id, userId: user.id, user: { name: user.name, group: user.group }, startedAt: new Date(now).toISOString(), deadline: new Date(now + exam.durationMin * 60_000).toISOString(), items: buildVariant(exam), answers: {}, result: null };
+  rec = { examId: id, userId: user.id, user: { name: user.name, group: user.group }, startedAt: new Date(now).toISOString(), deadline: new Date(now + exam.durationMin * 60_000).toISOString(), items: buildVariant(exam, user.group), answers: {}, result: null };
   await db().set(attemptKey(id, user.id), rec);
   return json(attemptView(exam, rec));
 }
