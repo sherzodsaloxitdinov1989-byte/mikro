@@ -20,22 +20,30 @@ export const SEC_TYPES = {
 
 export const POINT_PERCENT = 5; // har bir "og'irlik balli" uchun foiz
 export const MAX_PENALTY = 50; // bitta ish uchun eng ko'p kamaytirish (%)
+// Nazorat testlari (oraliq/yakuniy) uchun qattiqroq qoida: jarima ikki barobar, tasodifiy oynadan chiqishni kechirish kamroq
+export const EXAM_POINT_PERCENT = 10;
+export const EXAM_MAX_PENALTY = 70;
+export const EXAM_FREE_LEAVE = 2;
+export const rulesFor = (strict) => (strict ? { perPoint: EXAM_POINT_PERCENT, max: EXAM_MAX_PENALTY } : { perPoint: POINT_PERCENT, max: MAX_PENALTY });
+/** Hodisa turi uchun kechiriladigan soni (nazoratda `leave` kamroq kechiriladi). */
+export const freeOf = (type, strict) => { const f = SEC_TYPES[type]?.free || 0; return strict && type === "leave" ? Math.min(f, EXAM_FREE_LEAVE) : f; };
 
 /** Hodisalar ro'yxatidan jarima: { percent, total, items:[{type,label,rule,count,counted}], text } yoki null. */
-export function integrityOf(events) {
+export function integrityOf(events, strict = false) {
+  const { perPoint, max } = rulesFor(strict);
   const by = {};
   for (const e of events) if (SEC_TYPES[e.type]) (by[e.type] ||= []).push(e);
   const items = Object.entries(by).map(([type, list]) => {
     const t = SEC_TYPES[type];
     // free — bitta ish uchun jarimasiz kechiriladigan hodisalar soni (masalan, ekran taym-autga tushib o'chib-yonishi yoki tasodifan oynadan chiqish)
-    const free = Math.min(list.length, t.free || 0);
+    const free = Math.min(list.length, freeOf(type, strict));
     return { type, label: t.label, rule: t.rule, count: list.length, free, counted: Math.min(list.length - free, t.cap), weight: t.weight, last: list.map((x) => x.at).sort().pop() };
   });
   const points = items.reduce((n, i) => n + i.counted * i.weight, 0);
-  const percent = Math.min(MAX_PENALTY, points * POINT_PERCENT);
+  const percent = Math.min(max, points * perPoint);
   if (!points) return null; // faqat kechiriladigan hodisalar bo'lsa — jarima yo'q
   const parts = items.map((i) => `${i.label} — ${i.count} marta${i.free ? ` (dastlabki ${i.free} tasi kechirildi)` : ""}`).join("; ");
-  const text = `Ish bajarilayotganda platforma qoidalari buzilgani qayd etilgan: ${parts}. Shu sababli baho ${percent}% ga kamaytirildi (har bir jiddiylik balli uchun ${POINT_PERCENT}%, eng ko'pi ${MAX_PENALTY}%).`;
+  const text = `Ish bajarilayotganda platforma qoidalari buzilgani qayd etilgan: ${parts}. Shu sababli baho ${percent}% ga kamaytirildi (har bir jiddiylik balli uchun ${perPoint}%, eng ko'pi ${max}%).`;
   return { percent, total: items.reduce((n, i) => n + i.count, 0), items, text };
 }
 

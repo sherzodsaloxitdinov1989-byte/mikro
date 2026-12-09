@@ -28,7 +28,7 @@ import { heuristics, similarity, combineOriginality, hideSimilar, objectNames, s
 import { assignmentFor, stageOf, groupOf, stageMax, deadlineOf, contextStages, finalizeReview, CRITERIA as ASSIGN_CRITERIA, REVIEW_SCHEMA as ASSIGN_SCHEMA, reviewPrompt as assignPrompt, parseReview as parseAssignReview, demoReview as demoAssignReview, percentOf, suggestedScore } from "./assignment.mjs";
 import * as taskLib from "./tasks.mjs";
 import { BIZPLAN_ID, BIZPLAN_DUE, bizplanTask } from "./bizplan.mjs";
-import { SEC_TYPES, integrityOf, reduceBy, POINT_PERCENT, MAX_PENALTY } from "./integrity.mjs";
+import { SEC_TYPES, integrityOf, reduceBy, POINT_PERCENT, MAX_PENALTY, rulesFor, freeOf } from "./integrity.mjs";
 import { KEYS as QUIZ_KEYS } from "./quiz-keys.mjs";
 import { KEYS as QUIZ_KEYS_TB } from "./quiz-keys-tb.mjs";
 import { KEYS as QUIZ_KEYS_M2 } from "./quiz-keys-mikro2.mjs";
@@ -1159,9 +1159,9 @@ async function overview(req) {
 // ---------- Progress & self-study ----------
 
 /** Talabaning shu ish bo'yicha himoya hodisalari: match(e) — hodisa shu ishga tegishlimi; since — shu vaqtdan keyingilari. */
-async function integrityFor(userId, match, since = "") {
+async function integrityFor(userId, match, since = "", strict = false) {
   const events = (await getMany(`secevent/${userId}/`)).filter((e) => (!since || e.at > since) && match(e));
-  return integrityOf(events);
+  return integrityOf(events, strict);
 }
 const onPage = (prefix) => (e) => String(e.page || "").split("?")[0] === prefix;
 const inZone = (topicId, zone) => (e) => String(e.page || "") === `#/topics/${topicId}` && String(e.action || "").startsWith(zone);
@@ -2971,7 +2971,7 @@ async function finalizeAttempt(exam, rec, force = false, byTimeout = false) {
   if (!force && Date.now() <= toMs(rec.deadline) + EXAM_GRACE_MS) return rec;
   const g = examGrade(exam, rec.items, rec.answers);
   // Ish vaqtida qoida buzilgan bo'lsa (ekran surati, oynadan chiqish va h.k.) ball kamaytiriladi
-  const integrity = await integrityFor(rec.userId, onPage(`#/exam/${exam.id}`), rec.startedAt);
+  const integrity = await integrityFor(rec.userId, onPage(`#/exam/${exam.id}`), rec.startedAt, true); // nazorat testida jarima qattiqroq
   const percent = Math.round(reduceBy(g.percent, integrity?.percent));
   rec.result = { ...g, percentRaw: g.percent, percent, integrity: integrity && { ...integrity, before: g.percent }, at: new Date().toISOString(), auto: !force || byTimeout };
   rec.submittedAt = force ? new Date().toISOString() : rec.deadline;
@@ -3194,7 +3194,7 @@ async function adminExamReport(req, id) {
     };
   }));
   rows.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
-  return json({ exam: { id: exam.id, title: exam.title, startsAt: exam.startsAt, starts: exam.starts || null, closesAt: exam.closesAt, durationMin: exam.durationMin, count: exam.count, groups: exam.groups, bank: exam.bank.length }, rows, generatedAt: new Date().toISOString(), penaltyRule: { perPoint: POINT_PERCENT, max: MAX_PENALTY } });
+  return json({ exam: { id: exam.id, title: exam.title, startsAt: exam.startsAt, starts: exam.starts || null, closesAt: exam.closesAt, durationMin: exam.durationMin, count: exam.count, groups: exam.groups, bank: exam.bank.length }, rows, generatedAt: new Date().toISOString(), penaltyRule: rulesFor(true) });
 }
 
 /** O'qituvchi: talabaga testni qayta topshirishga ruxsat (texnik nosozlik bo'lsa). */
@@ -4581,17 +4581,19 @@ async function penaltyReportData(student) {
   const works = [];
   for (const g of groups.values()) {
     const seen = {};
+    const strictW = String(g.key).startsWith("#/exam/");
+    const rl = rulesFor(strictW);
     const evs = g.events.map((e) => {
       const t = SEC_TYPES[e.type];
       const n = (seen[e.type] = (seen[e.type] || 0) + 1);
-      const free = t.free || 0;
+      const free = freeOf(e.type, strictW);
       const status = n <= free ? "kechirildi" : n - free <= t.cap ? "hisoblandi" : "limitdan oshgan (hisoblanmadi)";
       return { at: e.at, type: e.type, label: t.label, rule: t.rule, detail: e.detail || "", action: e.action || "", status, points: status === "hisoblandi" ? t.weight : 0 };
     });
-    const integ = integrityOf(g.events);
+    const integ = integrityOf(g.events, strictW);
     const startedAt = starts.filter((x) => String(x.page || "").split("?")[0] === g.key.split("|")[0]).map((x) => x.at).sort()[0] || null;
     const rawPoints = evs.reduce((n, e) => n + e.points, 0);
-    works.push({ key: g.key, kind: g.kind, title: g.title, startedAt, events: evs, rawPoints, percent: integ?.percent || 0, capped: rawPoints * POINT_PERCENT > MAX_PENALTY, text: integ?.text || "Jarima qo'llanmagan: hodisalar faqat kechirilgan yoki hisobga olinmaydigan edi." });
+    works.push({ key: g.key, kind: g.kind, title: g.title, startedAt, events: evs, rawPoints, percent: integ?.percent || 0, capped: rawPoints * rl.perPoint > rl.max, perPoint: rl.perPoint, max: rl.max, text: integ?.text || "Jarima qo'llanmagan: hodisalar faqat kechirilgan yoki hisobga olinmaydigan edi." });
   }
   works.sort((a, b) => b.percent - a.percent || (b.events.at(-1)?.at || "").localeCompare(a.events.at(-1)?.at || ""));
   return { student: { id: student.id, name: student.name, group: student.group || "", idNumber: student.idNumber || "" }, works, outside: other.length, pointPercent: POINT_PERCENT, maxPenalty: MAX_PENALTY, generatedAt: new Date().toISOString() };

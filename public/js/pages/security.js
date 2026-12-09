@@ -90,18 +90,18 @@ export async function openPenaltyReport(studentId, { mine = false } = {}) {
   try { r = await api.get(mine ? "security/my-report" : `admin/penalty-report?userId=${encodeURIComponent(studentId)}`); } catch (e) { return toast(e.message, "error"); }
   const fd = (iso) => (iso ? fmtDate(iso) : "—");
   const body = h("div", { class: "stack" },
-    h("p", { class: "muted small" }, `${r.student.name}${r.student.idNumber ? ` · ID: ${r.student.idNumber}` : ""} · ${r.student.group || "—"}. Qoida: har bir jiddiylik balli uchun ${r.pointPercent}% jarima, bitta ish uchun eng ko'pi ${r.maxPenalty}%.`),
+    h("p", { class: "muted small" }, `${r.student.name}${r.student.idNumber ? ` · ID: ${r.student.idNumber}` : ""} · ${r.student.group || "—"}. Qoida: har bir jiddiylik balli uchun ${r.pointPercent}% jarima, bitta ish uchun eng ko‘pi ${r.maxPenalty}% (nazorat testlarida — ${r.pointPercent*2}% va ${70}%).`),
     r.works.length === 0 && h("div", { class: "alert alert-info" }, "Test, vazifa va amaliy mashg'ulotlar paytida qoidabuzarlik qayd etilmagan."),
     ...r.works.map((w) => h("div", { class: "card stack" },
       h("div", { class: "row between wrap" }, h("b", {}, w.title), h("span", { class: `badge ${w.percent ? "badge-warn" : "badge-ok"}` }, w.percent ? `Jarima: ${w.percent}%` : "Jarima yo'q")),
-      h("p", { class: "muted small" }, `Ish boshlangan: ${fd(w.startedAt)} · hodisalar: ${w.events.length} ta${w.capped ? ` · ${r.maxPenalty}% chegarasi qo'llangan` : ""}`),
+      h("p", { class: "muted small" }, `Ish boshlangan: ${fd(w.startedAt)} · hodisalar: ${w.events.length} ta${w.capped ? ` · ${w.max || r.maxPenalty}% chegarasi qo'llangan` : ""}`),
       h("div", { class: "table-wrap" }, h("table", { class: "table small" },
         h("thead", {}, h("tr", {}, ["Vaqt", "Nima qilgan", "Buzilgan qoida", "Holati"].map((x) => h("th", {}, x)))),
         h("tbody", {}, w.events.map((e) => h("tr", {},
           h("td", {}, fd(e.at)),
           h("td", {}, h("b", {}, `${ICON[e.type] || ""} ${e.label}`), e.detail && h("div", { class: "muted" }, e.detail), e.action && h("div", { class: "muted" }, `Amal: ${e.action}`)),
           h("td", {}, e.rule),
-          h("td", {}, h("span", { class: `badge ${STATUS_CLS[e.status] || ""}` }, e.status), e.points ? h("div", { class: "muted" }, `+${e.points} ball × ${r.pointPercent}%`) : null)))))),
+          h("td", {}, h("span", { class: `badge ${STATUS_CLS[e.status] || ""}` }, e.status), e.points ? h("div", { class: "muted" }, `+${e.points} ball × ${w.perPoint || r.pointPercent}%`) : null)))))),
       h("p", { class: "small" }, w.text))),
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => saveBlob(mine ? "security/my-report/pdf" : `admin/penalty-report/pdf?userId=${encodeURIComponent(studentId)}`, "himoya-hisoboti.pdf").catch((e) => toast(e.message, "error")) }, "⬇ PDF hisobotni yuklab olish")));
   modal(`🛡️ Himoya hisoboti: ${r.student.name}`, body, { wide: true });
