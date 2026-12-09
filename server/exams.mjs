@@ -4,6 +4,7 @@ import { BANK as MAKRO1 } from "./exam-bank-makro1.mjs";
 import { BANK as MAKRO2 } from "./exam-bank-makro2.mjs";
 import { BANK as MAKRO3 } from "./exam-bank-makro3.mjs";
 import { BANK as MIKRO1 } from "./exam-bank-mikro1.mjs";
+import { BANK as MIKRO2 } from "./exam-bank-mikro2.mjs";
 import { BANK as TB1 } from "./exam-bank-tb1.mjs";
 
 export const EXAMS = [
@@ -48,6 +49,7 @@ export const EXAMS = [
   },
   {
     id: "mikro-1-oraliq",
+    slot: 1,
     subject: "mikro",
     semester: 3, // ball jadvalida shu semestrning 1-nazorati (5 ball) sifatida hisoblanadi
     title: "Mikroiqtisodiyot — 1-oraliq nazorat (1–6-mavzular)",
@@ -59,6 +61,21 @@ export const EXAMS = [
     count: 25,
     topics: [1, 2, 3, 4, 5, 6],
     bank: MIKRO1,
+  },
+  {
+    id: "mikro-2-oraliq",
+    slot: 2, // ball jadvalida 2-nazorat (5 ball) sifatida hisoblanadi; 1-nazorat natijasi saqlanadi
+    subject: "mikro",
+    semester: 3,
+    title: "Mikroiqtisodiyot — 2-oraliq nazorat (1–10-mavzular)",
+    groups: ["331-25", "332-25", "333-25", "334-25"],
+    startsAt: "2026-12-09T11:40:00+05:00", // eng erta boshlanish
+    starts: { "333-25": "2026-12-09T11:40:00+05:00", "334-25": "2026-12-09T11:40:00+05:00", "331-25": "2026-12-09T13:40:00+05:00", "332-25": "2026-12-09T13:40:00+05:00" }, // guruhlar bo'yicha boshlanish vaqti (Toshkent vaqti)
+    closesAt: "2026-12-09T23:59:00+05:00",
+    durationMin: 60,
+    count: 30,
+    topics: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    bank: MIKRO2,
   },
   {
     id: "tb-1-oraliq",
