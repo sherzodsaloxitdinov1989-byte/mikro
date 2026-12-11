@@ -7,6 +7,7 @@ import { BANK as MIKRO1 } from "./exam-bank-mikro1.mjs";
 import { BANK as MIKRO2 } from "./exam-bank-mikro2.mjs";
 import { BANK as MIKRO2H } from "./exam-bank-mikro2-hard.mjs";
 import { BANK as TB1 } from "./exam-bank-tb1.mjs";
+import { BANK as TB2 } from "./exam-bank-tb2.mjs";
 
 export const EXAMS = [
   {
@@ -91,6 +92,18 @@ export const EXAMS = [
     count: 25,
     topics: [1, 2, 3, 4, 5, 6, 7],
     bank: TB1,
+  },
+  {
+    id: "tb-2-oraliq",
+    subject: "tadbirkorlik",
+    title: "Tadbirkorlik asoslari — 2-oraliq nazorat (1–13-mavzular)",
+    groups: ["141-23", "142-23"],
+    startsAt: "2026-12-14T15:10:00+05:00", // test shu vaqtdan ochiladi (Toshkent vaqti)
+    closesAt: "2026-12-14T23:59:00+05:00",
+    durationMin: 60,
+    count: 30,
+    topics: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+    bank: TB2, // 600 ta: 420 nazariy + 180 murakkab masala
   },
 ];
 
