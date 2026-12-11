@@ -23,6 +23,8 @@ import { teacherView as tasksView } from "./tasks.js";
 import { COURSE as COURSE_ALL, formByKey, SUBJECTS, subjectOfGroup, subjectByKey, teacherSubjects } from "../../data/course.js";
 import { totalScore } from "../assignment-util.js";
 import { saveBlob } from "./assignment.js";
+import { buildPdf as buildReportPdf } from "./report.js";
+import { saveBlobAs } from "../pdf-report.js";
 
 const COHORTS = { experimental: "Tajriba (TG)", control: "Nazorat (NG)", unassigned: "Belgilanmagan" };
 
@@ -1539,6 +1541,14 @@ async function worksView(el) {
           h("td", {}, badge(i)),
           h("td", {}, i.file && h("button", { class: "btn small ghost", onclick: () => saveBlob(i.kind === "assignment" ? `admin/assignment/${i.uid}/${i.no}/file` : `admin/tasks/${i.taskId}/file/${i.uid}`, i.file).catch((e) => toast(e.message, "error")) }, "⬇ Fayl"), i.docx && h("button", { class: "btn small ghost", onclick: async () => { try { const d = await api.get(`admin/practice-reviews/doc/${i.topicId}/${i.uid}`); modal("Word fayl matni", h("p", { style: { whiteSpace: "pre-wrap" } }, d.text || "—")); } catch (e) { toast(e.message, "error"); } } }, "📄 Matn")))))))))), { wide: true });
   };
+  const downloadReport = async (st, btn) => {
+    btn.disabled = true;
+    try {
+      const d = await api.get(`admin/report?userId=${encodeURIComponent(st.id)}`);
+      saveBlobAs(await buildReportPdf(d), `hisobot-${(st.name || "talaba").replace(/[^\w]+/g, "_")}.pdf`);
+    } catch (e) { toast(e.message || "Hisobot yaratilmadi", "error"); }
+    btn.disabled = false;
+  };
   const drawRows = () => {
     if (!data) return body.replaceChildren(h("p", { class: "muted" }, "Guruhni tanlang."));
     const rows = data.students.filter((s) => !q || `${s.name} ${s.idNumber}`.toLowerCase().includes(q));
@@ -1547,7 +1557,7 @@ async function worksView(el) {
       h("tbody", {}, rows.map((s, n) => h("tr", {}, h("td", { class: "center muted" }, `${n + 1}.`), h("td", {}, s.name, s.idNumber && h("div", { class: "muted small" }, `ID: ${s.idNumber}`)),
         ...["question", "quiz", "practice", "assignment", "task"].map((k) => h("td", { class: "center" }, s.counts[k] || "—")),
         h("td", { class: "center" }, s.pending ? h("span", { class: "badge badge-warn" }, s.pending) : "—"), h("td", { class: "small" }, s.last ? fmtDate(s.last) : "—"),
-        h("td", {}, h("button", { class: "btn small", onclick: () => openStudent(s) }, "Ko'rish")))))) ) : emptyState("👥", "Talabalar topilmadi", "Bu guruhda talaba ro'yxatdan o'tmagan yoki ish topshirmagan."));
+        h("td", {}, h("div", { class: "row" }, h("button", { class: "btn small", onclick: () => openStudent(s) }, "Ko'rish"), h("button", { class: "btn small ghost", title: "To'liq hisobot (ball va izohlar bilan) — PDF", onclick: (e) => downloadReport(s, e.currentTarget) }, "📄 Hisobot"))))))) ) : emptyState("👥", "Talabalar topilmadi", "Bu guruhda talaba ro'yxatdan o'tmagan yoki ish topshirmagan."));
   };
   async function load(g) {
     cur = g;

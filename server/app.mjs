@@ -183,7 +183,7 @@ const cleanPerms = (a) => (Array.isArray(a) ? [...new Set(a.map(String).filter((
 const hasPerm = (t, k) => !Array.isArray(t?.perms) || t.perms.includes(k);
 const PERM_RULES = [
   [/^admin\/(students|duplicates|roster|roster-fails|guest-access|work-cleanup)(\/|$)/, "students"],
-  [/^admin\/(results|scores|test-results|items|assignment-duplicates|security|penalty-report|evidence|rating|works|low-score)(\/|$)/, "results"],
+  [/^admin\/(results|scores|test-results|items|assignment-duplicates|security|penalty-report|evidence|rating|works|low-score|report)(\/|$)/, "results"],
   [/^admin\/(practice-reviews|self-study|labs|assignment|midterm|exams)(\/|$)/, "grading"],
   [/^admin\/(tasks|meets)(\/|$)/, "tasks"],
   [/^admin\/(slides|videos|tts|video-script|quiz-keys)(\/|$)/, "content"],
@@ -3825,9 +3825,11 @@ async function cachedScoreRows(subject, semNo) {
 async function myResults(req) {
   const user = await requireUser(req);
   if (user.role !== "student") throw new HttpError(403, "Natijalar talabalar uchun");
+  return resultsOf(user, Number(new URL(req.url).searchParams.get("sem")));
+}
+async function resultsOf(user, q) {
   const subject = subjectOfGroup(user.group).key;
   const sems = semestersOfSubject(subject);
-  const q = Number(new URL(req.url).searchParams.get("sem"));
   const semNo = sems.some((s) => s.no === q) ? q : (sems.find((s) => !semesterEnded(s)) || sems[sems.length - 1])?.no;
   const { sem, rows } = await cachedScoreRows(subject, semNo);
   const me = rows.find((r) => r.userId === user.id);
@@ -3863,12 +3865,25 @@ function reportReview(ai, teacher) {
 async function myReport(req) {
   const user = await requireUser(req);
   if (user.role !== "student") throw new HttpError(403, "Hisobot talabalar uchun");
+  if (Date.now() < new Date(REPORT_FROM).getTime()) throw new HttpError(403, "To'liq hisobot 2026-yil 16-dekabrdan boshlab yuklab olinadi", "NOT_YET");
+  return json(await buildReport(user));
+}
+
+/** O'qituvchi: talabaning tayyor hisobotini ko'radi va yuklab oladi (sana cheklovisiz). */
+async function adminReport(req) {
+  const t = await requireTeacher(req);
+  const uid = str(new URL(req.url).searchParams.get("userId"), 80);
+  const user = uid ? await db().get(userKey(uid)) : null;
+  if (!user || user.role !== "student") throw new HttpError(404, "Talaba topilmadi");
+  assertSubject(t, subjectOfUserKey(user));
+  return json(await buildReport(user));
+}
+
+async function buildReport(user) {
   const availableFrom = REPORT_FROM;
-  if (Date.now() < new Date(availableFrom).getTime()) throw new HttpError(403, "To'liq hisobot 2026-yil 16-dekabrdan boshlab yuklab olinadi", "NOT_YET");
   const subject = subjectOfGroup(user.group).key;
   const form = formKeyOf(user);
-  const res = await myResults(req);
-  const results = await res.json();
+  const results = await (await resultsOf(user, 0)).json();
   const topics = (TOPICS_ALL[subject] || []).slice().sort((a, b) => a.num - b.num);
   const tById = new Map(topics.map((t) => [t.id, t]));
   const [qs, prs, prog, tsubs, tasks, asg] = await Promise.all([getEntries(`qgrade/${user.id}/`), getMany(`practicereview/${user.id}/`), db().get(`progress/${user.id}`), getMany("tasksub/"), getMany("task/"), subject === SUBJECTS[0].key && hasAssignment(user.group) ? getMany(`assign/${user.id}/`) : []]);
@@ -3907,7 +3922,7 @@ async function myReport(req) {
     const v = hideSimilar(a);
     return { no: a.no, max: stageMax(a.no, form), late: Boolean(a.late), file: clipTxt(a.file?.name, 120), submittedAt: a.submittedAt || "", score: v.teacher?.score ?? null, review: reportReview(v.ai, v.teacher) };
   }).sort((a, b) => a.no - b.no);
-  return json({ availableFrom, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form }, subject: results.subject, sem: results.sem, score: results.score || null, topics: topicList, tasks: taskItems, bizplan, assignment: subject === SUBJECTS[0].key && hasAssignment(user.group) ? { stages } : null, generatedAt: new Date().toISOString() });
+  return ({ availableFrom, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form }, subject: results.subject, sem: results.sem, score: results.score || null, topics: topicList, tasks: taskItems, bizplan, assignment: subject === SUBJECTS[0].key && hasAssignment(user.group) ? { stages } : null, generatedAt: new Date().toISOString() });
 }
 
 async function adminScores(req) {
@@ -5278,6 +5293,7 @@ const routes = [
   ["GET", /^practice\/([\w-]+)\/assigned$/, practiceAssigned],
   ["GET", /^practice\/([\w-]+)\/pdf$/, practicePdf],
   ["GET", /^my-report$/, myReport],
+  ["GET", /^admin\/report$/, adminReport],
   ["GET", /^qreview\/([\w-]+)\/mine$/, myQuestionList],
   ["PUT", /^practice\/([\w-]+)\/docx$/, practiceDocx],
   ["POST", /^qreview\/([\w-]+)\/(\d{1,3})$/, questionReview],
