@@ -32,7 +32,7 @@ export function parseOriginality(o) {
 export function heuristics(text, meta = null) {
   const t = String(text || "").replace(/\[(?:RASM|DIAGRAMMA)[^\]]*\]/g, " ");
   const signs = [];
-  let score = 0;
+  let score = 0, programmatic = false;
   const add = (n, s) => ((score += n), signs.push(s));
   if (/\bas an ai\b|language model|\bChatGPT\b|\bOpenAI\b|\bGemini\b|\bClaude\b|sun'iy intellekt (?:sifatida|modeli)/i.test(t)) add(60, "Matnda AI vositalariga bevosita ishora bor.");
   if (/\[(?:[^\]\n]{3,50})\]/.test(t) && /\[[^\]\n]*(?:nomi|kiriting|ism|korxona|sana|raqam|qiymat|your|insert)[^\]\n]*\]/i.test(t)) add(35, "To'ldirilmagan joy-egallovchi ([...]) qoldirilgan.");
@@ -51,11 +51,11 @@ export function heuristics(text, meta = null) {
   }
   if (meta) {
     const gen = `${meta.creator || ""} ${meta.lastModifiedBy || ""}`;
-    if (/python-docx|docx4j|pandoc|openai|chatgpt|docx\.js|\bdocx\b(?!\w)/i.test(gen)) add(40, `Fayl dasturiy usulda yaratilgan (${clip(gen.trim(), 60)}) — AI vositasi hosil qilgan fayl alomati.`);
+    if (/python-docx|docx4j|pandoc|openai|chatgpt|docx\.js|\bdocx\b(?!\w)/i.test(gen)) (programmatic = true, add(40, `Fayl dasturiy usulda yaratilgan (${clip(gen.trim(), 60)}) — AI vositasi hosil qilgan fayl alomati.`));
     if (meta.totalTime === 0 && t.length > 2000) add(15, "Fayl tahrir vaqti 0 daqiqa — matn tayyor holda joylangan bo'lishi mumkin.");
     if (meta.created && meta.modified && meta.created === meta.modified && t.length > 3000) add(8, "Fayl bir lahzada yaratilgan (tahrirlanmagan).");
   }
-  return { score: Math.min(100, score), signs };
+  return { score: Math.min(100, score), signs, programmatic };
 }
 
 const shingles = (text, k = 6) => {
@@ -85,7 +85,8 @@ export function similarity(text, others) {
  * AI bahosi, qoidaviy belgilar va o'xshashlikni birlashtiradi.
  * factor — ballga ko'paytiriladigan koeffitsiyent (1 = pasaytirilmaydi).
  */
-export function combineOriginality({ ai, heur, sim }) {
+export const PROGRAMMATIC_FACTOR = 0.55; // dasturiy usulda yaratilgan fayl (python-docx va b.) topilsa — ball 45% ga pasaytiriladi
+export function combineOriginality({ ai, heur, sim, strictProgrammatic = false }) {
   const signs = [...(ai?.signs || []), ...heur.signs];
   // AI bahosi bor bo'lsa — uni qoidaviy belgilar bilan birga; bo'lmasa faqat qoidaviy belgilar (taxminiy, 60 dan oshmaydi)
   const likelihood = ai ? Math.max(ai.aiLikelihood, Math.round(ai.aiLikelihood * 0.6 + heur.score * 0.4)) : Math.min(60, heur.score);
@@ -99,6 +100,11 @@ export function combineOriginality({ ai, heur, sim }) {
     notes.push(`Boshqa talaba ishi bilan ${sim.pct}% o'xshash — ball ${Math.round((1 - f) * 100)}% ga pasaytirildi.`);
     factor = Math.min(factor, f);
     signs.push(`Boshqa talaba ishi bilan matn ${sim.pct}% mos keladi.`);
+  }
+  if (strictProgrammatic && heur.programmatic && factor > PROGRAMMATIC_FACTOR) {
+    factor = PROGRAMMATIC_FACTOR;
+    for (let k = notes.length - 1; k >= 0; k--) if (notes[k].startsWith("AI tomonidan")) notes.splice(k, 1); // yumshoqroq AI jarimasi o'rniga yagona 45% jarima
+    notes.push(`Fayl dasturiy usulda yaratilgan (AI vositasi alomati) — ball ${Math.round((1 - PROGRAMMATIC_FACTOR) * 100)}% ga pasaytirildi.`);
   }
   const verdict = factor <= 0.6 ? "likely" : factor < 1 || likelihood >= 40 ? "suspicious" : "original";
   return { likelihood, verdict, signs: signs.slice(0, 10), factor, notes, similarPct: sim?.pct || 0, similarTo: sim?.pct >= 50 ? sim.with : null, estimated: !ai };

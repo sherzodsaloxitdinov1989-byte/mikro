@@ -1546,7 +1546,7 @@ async function checkAssignDuplicates(req, user, stage, rec) {
 
 /** O'z ijodi: AI bahosi + qoidaviy belgilar + boshqa talabalar ishiga o'xshashlik → ball koeffitsiyenti. */
 function applyOriginality(review, { text, meta, others }) {
-  const orig = combineOriginality({ ai: review.originality, heur: heuristics(text, meta), sim: similarity(text, others) });
+  const orig = combineOriginality({ ai: review.originality, heur: heuristics(text, meta), sim: similarity(text, others), strictProgrammatic: true }); // 20 ballik topshiriq: dasturiy fayl → −45%
   const percentRaw = percentOf(review.scores);
   return { orig, percentRaw, percent: Math.round(percentRaw * orig.factor) };
 }
