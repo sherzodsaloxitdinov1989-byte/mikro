@@ -3837,6 +3837,79 @@ async function myResults(req) {
   return json({ subject: { key: subject, title: sub.title, icon: sub.icon, direction: sub.direction }, semesters: sems.map((s) => ({ no: s.no, name: s.name, term: s.term, endsAt: s.endsAt, ended: semesterEnded(s) })), sem, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form: formKeyOf(user) }, score: me || null, now: new Date().toISOString() });
 }
 
+// ---------- Talabaning to'liq hisoboti (PDF uchun): mavzu ishlari, vazifalar va maxsus topshiriq — ballar va izohlar bilan ----------
+const REPORT_FROM = "2026-12-16T00:00:00+05:00"; // hisobot shu sanadan boshlab yuklab olinadi
+const clipTxt = (v, n) => String(v ?? "").slice(0, n);
+const arrTxt = (a, n = 8, m = 500) => (Array.isArray(a) ? a.slice(0, n).map((x) => clipTxt(x, m)).filter(Boolean) : []);
+/** AI va o'qituvchi izohini talabaga ko'rinadigan, ixcham shaklga keltiradi. */
+function reportReview(ai, teacher) {
+  const r = ai || {};
+  return {
+    summary: clipTxt(r.summary, 1500),
+    strengths: arrTxt(r.strengths),
+    mistakes: arrTxt(r.mistakes),
+    recommendations: arrTxt(r.recommendations),
+    requirements: (Array.isArray(r.requirements) ? r.requirements.slice(0, 12) : []).map((x) => ({ text: clipTxt(x.text, 200), status: x.status, note: clipTxt(x.note, 400) })),
+    adjustments: arrTxt(r.adjustments, 6, 300),
+    percent: typeof r.percent === "number" ? r.percent : null,
+    aiScore: typeof r.suggested === "number" ? r.suggested : null,
+    estimated: Boolean(r.estimated),
+    latePenalty: r.latePenalty?.percent ? r.latePenalty.percent : 0,
+    integrityPct: r.integrity?.percent || 0,
+    teacher: teacher ? { score: teacher.score ?? null, comment: clipTxt(teacher.comment, 2000), by: teacher.by || "", at: teacher.at || "" } : null,
+  };
+}
+
+async function myReport(req) {
+  const user = await requireUser(req);
+  if (user.role !== "student") throw new HttpError(403, "Hisobot talabalar uchun");
+  const availableFrom = REPORT_FROM;
+  if (Date.now() < new Date(availableFrom).getTime()) throw new HttpError(403, "To'liq hisobot 2026-yil 16-dekabrdan boshlab yuklab olinadi", "NOT_YET");
+  const subject = subjectOfGroup(user.group).key;
+  const form = formKeyOf(user);
+  const res = await myResults(req);
+  const results = await res.json();
+  const topics = (TOPICS_ALL[subject] || []).slice().sort((a, b) => a.num - b.num);
+  const tById = new Map(topics.map((t) => [t.id, t]));
+  const [qs, prs, prog, tsubs, tasks, asg] = await Promise.all([getEntries(`qgrade/${user.id}/`), getMany(`practicereview/${user.id}/`), db().get(`progress/${user.id}`), getMany("tasksub/"), getMany("task/"), subject === SUBJECTS[0].key && hasAssignment(user.group) ? getMany(`assign/${user.id}/`) : []]);
+  const byTopic = new Map();
+  const at = (tid) => byTopic.get(tid) || byTopic.set(tid, { id: tid, num: tById.get(tid)?.num, title: tById.get(tid)?.title, questions: [], practice: [], quiz: null }).get(tid);
+  for (const [k, v] of qs) {
+    const [, , topicId, i] = k.split("/");
+    const tp = tById.get(topicId);
+    if (!tp) continue;
+    at(topicId).questions.push({ i: Number(i), question: clipTxt(tp.questions?.[Number(i)] || `${Number(i) + 1}-savol`, 600), answer: clipTxt(v.answer, 1500), score: v.pending ? null : v.score, max: 10, feedback: clipTxt(v.feedback, 1200), missing: arrTxt(v.missing, 6, 300), pending: Boolean(v.pending), at: v.at || "" });
+  }
+  for (const r of prs) {
+    if (!tById.has(r.topicId)) continue;
+    const rv = reportReview(r.review, r.teacher ? { score: r.teacher.grade, comment: r.teacher.comment, by: r.teacher.by, at: r.teacher.at } : null);
+    at(r.topicId).practice.push({ title: r.docx ? `Word yechim: ${clipTxt(r.docx.name, 80)}` : "Amaliy mashg'ulot javoblari", score: r.pending ? null : r.teacher?.grade ?? r.total, max: 10, pending: Boolean(r.pending), review: rv, at: r.createdAt || "" });
+  }
+  for (const [tid, st] of Object.entries(prog?.topics || {})) {
+    if (!tById.has(tid) || !st.quizAttempts) continue;
+    at(tid).quiz = { percent: st.quiz ?? 0, attempts: st.quizAttempts, at: st.quizAt || "" };
+  }
+  const topicList = [...byTopic.values()].sort((a, b) => a.num - b.num);
+  for (const t of topicList) { t.questions.sort((a, b) => a.i - b.i); t.practice.sort((a, b) => String(a.at).localeCompare(String(b.at))); }
+  const taskMap = new Map(tasks.map((t) => [t.id, t]));
+  const taskItems = [];
+  let bizplan = null;
+  for (const x of tsubs) {
+    if (x.userId !== user.id) continue;
+    const task = taskMap.get(x.taskId);
+    if (!task || (task.subject || SUBJECTS[0].key) !== subject) continue;
+    const view = hideSimilar(x);
+    const item = { id: task.id, title: clipTxt(task.title, 200), max: task.max, due: task.due || "", late: Boolean(view.late), file: clipTxt(view.file?.name, 120), submittedAt: view.submittedAt || "", review: reportReview(view.ai, view.teacher), score: view.teacher?.score ?? null };
+    if (task.id === BIZPLAN_ID) bizplan = item; else taskItems.push(item);
+  }
+  taskItems.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
+  const stages = asg.map((a) => {
+    const v = hideSimilar(a);
+    return { no: a.no, max: stageMax(a.no, form), late: Boolean(a.late), file: clipTxt(a.file?.name, 120), submittedAt: a.submittedAt || "", score: v.teacher?.score ?? null, review: reportReview(v.ai, v.teacher) };
+  }).sort((a, b) => a.no - b.no);
+  return json({ availableFrom, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form }, subject: results.subject, sem: results.sem, score: results.score || null, topics: topicList, tasks: taskItems, bizplan, assignment: subject === SUBJECTS[0].key && hasAssignment(user.group) ? { stages } : null, generatedAt: new Date().toISOString() });
+}
+
 async function adminScores(req) {
   const tch = await requireTeacher(req);
   const url = new URL(req.url);
@@ -5204,6 +5277,7 @@ const routes = [
   ["POST", /^practice\/([\w-]+)\/review$/, practiceReview],
   ["GET", /^practice\/([\w-]+)\/assigned$/, practiceAssigned],
   ["GET", /^practice\/([\w-]+)\/pdf$/, practicePdf],
+  ["GET", /^my-report$/, myReport],
   ["GET", /^qreview\/([\w-]+)\/mine$/, myQuestionList],
   ["PUT", /^practice\/([\w-]+)\/docx$/, practiceDocx],
   ["POST", /^qreview\/([\w-]+)\/(\d{1,3})$/, questionReview],

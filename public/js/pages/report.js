@@ -1,0 +1,167 @@
+// Talabaning to'liq hisoboti: mavzu ishlari, vazifalar va maxsus topshiriq — ballar va to'liq izohlar bilan, PDF qilib yuklab olinadi.
+import { h, mount, toast, loading, emptyState } from "../ui.js";
+import { api, session } from "../api.js";
+import { Report, saveBlobAs } from "../pdf-report.js";
+import { COURSE, formByKey } from "../../data/course.js";
+import { assignmentFor, stageOf } from "../assignment-util.js";
+
+const AVAILABLE_FROM = new Date("2026-12-16T00:00:00+05:00");
+const fmt = (n) => (n === null || n === undefined ? "—" : String(Math.round(Number(n) * 100) / 100).replace(".", ","));
+const dt = (iso) => (iso ? new Date(iso).toLocaleDateString("uz-UZ") : "");
+const STATUS = { done: "bajarilgan", partial: "qisman bajarilgan", missing: "bajarilmagan" };
+const INDENT = 26;
+
+/** Izoh bloki: umumiy xulosa, kuchli tomonlar, kamchiliklar, tavsiyalar, talablar, o'qituvchi izohi. */
+function reviewBlock(r, rv, x) {
+  const w = r.width - (x - r.x0);
+  const t = (s, o = {}) => r.text(s, { size: 21, x, width: w, gap: 4, ...o });
+  if (!rv) return;
+  if (rv.estimated) t("Eslatma: AI xizmati ishlamagani uchun bu taxminiy baho (o'qituvchi tasdiqlagach yakunlanadi).", { color: "#a15c00", size: 19 });
+  if (rv.summary) t(`Xulosa: ${rv.summary}`);
+  if (rv.requirements?.length) {
+    t("Talablar:", { weight: 700, gap: 2 });
+    for (const q of rv.requirements) t(`• ${q.text} — ${STATUS[q.status] || q.status}${q.note ? `. ${q.note}` : ""}`, { size: 19, color: "#3a4a4d", gap: 2 });
+  }
+  if (rv.strengths?.length) { t("Kuchli tomonlari:", { weight: 700, gap: 2, color: "#0e6b62" }); rv.strengths.forEach((s) => t(`+ ${s}`, { size: 19, gap: 2 })); }
+  if (rv.mistakes?.length) { t("Kamchiliklar:", { weight: 700, gap: 2, color: "#a12b2b" }); rv.mistakes.forEach((s) => t(`− ${s}`, { size: 19, gap: 2 })); }
+  if (rv.recommendations?.length) { t("Tavsiyalar:", { weight: 700, gap: 2 }); rv.recommendations.forEach((s) => t(`→ ${s}`, { size: 19, gap: 2 })); }
+  if (rv.adjustments?.length) rv.adjustments.forEach((s) => t(`Tuzatish: ${s}`, { size: 19, color: "#7a8a8d", gap: 2 }));
+  const pens = [rv.latePenalty ? `muddatdan keyin topshirilgani uchun −${rv.latePenalty}%` : "", rv.integrityPct ? `qoidabuzarlik jarimasi −${rv.integrityPct}%` : ""].filter(Boolean);
+  if (pens.length) t(`Jarimalar: ${pens.join("; ")}`, { size: 19, color: "#a12b2b", gap: 2 });
+  if (rv.teacher?.comment || rv.teacher?.score != null) t(`O'qituvchi${rv.teacher.by ? ` (${rv.teacher.by})` : ""}${rv.teacher.at ? `, ${dt(rv.teacher.at)}` : ""}: ${rv.teacher.score != null ? `ball ${fmt(rv.teacher.score)}. ` : ""}${rv.teacher.comment || "izoh qoldirilmagan"}`, { weight: 600, color: "#0e4a6b", gap: 6 });
+  r.y += 6;
+}
+
+function heading(r, text, size = 30, color = "#0e6b62") {
+  r.need(110);
+  r.text(text, { size, weight: 700, color, gap: 8 });
+}
+
+function item(r, title, scoreText, extra) {
+  r.need(120);
+  r.text(`${title}${scoreText ? ` — ${scoreText}` : ""}`, { size: 24, weight: 700, gap: 4, x: r.x0 + 10, width: r.width - 10 });
+  extra?.();
+}
+
+export async function buildPdf(d) {
+  const u = d.student;
+  const r = new Report();
+  const sc = d.score;
+  r.text(`${COURSE.brand} · ${d.subject.title}`, { size: 22, color: "#5b6b6e", gap: 6 });
+  r.text("To'liq hisobot", { size: 46, weight: 700, gap: 6 });
+  r.text("Mavzu ishlari, vazifalar va topshiriqlar — ballar va izohlar bilan", { size: 24, color: "#5b6b6e", gap: 14 });
+  r.rule();
+  r.text(`Talaba: ${u.name}`, { size: 28, weight: 600, gap: 4 });
+  r.text(`${u.idNumber ? `ID raqami: ${u.idNumber} · ` : ""}Guruh: ${u.group || "—"} · Ta'lim shakli: ${formByKey(u.form)?.title || u.form || "—"} · Sana: ${new Date().toLocaleDateString("uz-UZ")}`, { size: 22, color: "#5b6b6e", gap: 14 });
+  if (sc) {
+    r.box(120, "#e8f4f2", (c, y) => {
+      c.font = "700 60px sans-serif"; c.fillStyle = "#0e6b62"; c.textBaseline = "top";
+      c.fillText(`${fmt(sc.total)} / ${fmt(sc.totalMax)}`, r.x0 + 30, y + 22);
+      c.font = "400 24px sans-serif"; c.fillStyle = "#1c2b2e";
+      c.fillText(`${d.sem?.name || "Semestr"}: umumiy ball`, r.x0 + 420, y + 36);
+    });
+    r.row(["Yo'nalish", "To'plangan", "Eng ko'pi"], [0.6, 0.2, 0.2], { weight: 700, fill: "#eef3f4" });
+    r.row(["Ma'ruza mashg'uloti", fmt(sc.lecture?.points), fmt(sc.lecture?.max)], [0.6, 0.2, 0.2]);
+    r.row(["Amaliy mashg'ulot", fmt(sc.practice?.points), fmt(sc.practice?.max)], [0.6, 0.2, 0.2]);
+    r.y += 12;
+  }
+
+  // 1. Mavzular
+  heading(r, "1. Mavzular bo'yicha ishlar");
+  if (!d.topics.length) r.text("Mavzular bo'yicha topshirilgan ish yo'q.", { color: "#7a8a8d" });
+  for (const t of d.topics) {
+    r.need(130);
+    r.text(`${t.num}-mavzu. ${t.title}`, { size: 27, weight: 700, gap: 6 });
+    if (t.quiz) r.text(`Mavzu testi: ${t.quiz.percent}% (${t.quiz.attempts} urinish)`, { size: 22, x: r.x0 + 10, gap: 6 });
+    if (t.questions.length) {
+      r.text("Nazorat savollari", { size: 23, weight: 700, color: "#3a4a4d", x: r.x0 + 10, gap: 4 });
+      for (const q of t.questions) {
+        item(r, q.question, q.pending ? "tekshirilmoqda" : `${fmt(q.score)} / ${q.max} ball`);
+        if (q.answer) r.text(`Javobingiz: ${q.answer}`, { size: 20, color: "#5b6b6e", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 4 });
+        if (q.feedback) r.text(`Izoh: ${q.feedback}`, { size: 21, x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 4 });
+        if (q.missing?.length) r.text(`Yetishmagan: ${q.missing.join("; ")}`, { size: 20, color: "#a12b2b", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 8 });
+      }
+    }
+    for (const p of t.practice) {
+      item(r, `Amaliy mashg'ulot: ${p.title}`, p.pending ? "tekshirilmoqda" : `${fmt(p.score)} / ${p.max} ball`, () => reviewBlock(r, p.review, r.x0 + 10 + INDENT));
+    }
+    r.y += 8;
+    r.rule();
+  }
+
+  // 2. Vazifalar
+  heading(r, "2. O'qituvchi vazifalari");
+  if (!d.tasks.length) r.text("Topshirilgan vazifa yo'q.", { color: "#7a8a8d" });
+  for (const x of d.tasks) {
+    item(r, x.title, x.score != null ? `${fmt(x.score)} / ${fmt(x.max)} ball` : x.review?.aiScore != null ? `AI bahosi ${fmt(x.review.aiScore)} / ${fmt(x.max)} (o'qituvchi tasdiqlamagan)` : "baholanmagan", () => {
+      r.text(`${x.late ? "Muddatdan keyin topshirilgan · " : ""}Topshirilgan: ${dt(x.submittedAt) || "—"}${x.file ? ` · Fayl: ${x.file}` : ""}`, { size: 19, color: "#7a8a8d", x: r.x0 + 10 + INDENT, gap: 4 });
+      reviewBlock(r, x.review, r.x0 + 10 + INDENT);
+    });
+  }
+
+  // 3. Maxsus topshiriq
+  if (d.assignment) {
+    r.rule();
+    heading(r, "3. 20 ballik topshiriq");
+    const A = assignmentFor(u.form);
+    const total = d.assignment.stages.reduce((n, s) => n + (s.score || 0), 0);
+    r.text(`${A.title} — to'plangan ball: ${fmt(total)} / ${A.total}`, { size: 24, weight: 600, gap: 10 });
+    if (!d.assignment.stages.length) r.text("Topshirilgan bosqich yo'q.", { color: "#7a8a8d" });
+    for (const s of d.assignment.stages) {
+      const st = stageOf(s.no, u.form);
+      item(r, `${s.no}-bosqich. ${st?.title || ""}`, s.score != null ? `${fmt(s.score)} / ${fmt(s.max)} ball` : s.review?.aiScore != null ? `AI bahosi ${fmt(s.review.aiScore)} / ${fmt(s.max)} (o'qituvchi tasdiqlamagan)` : "baholanmagan", () => {
+        r.text(`${s.late ? "Muddatdan keyin topshirilgan · " : ""}Topshirilgan: ${dt(s.submittedAt) || "—"}${s.file ? ` · Fayl: ${s.file}` : ""}`, { size: 19, color: "#7a8a8d", x: r.x0 + 10 + INDENT, gap: 4 });
+        reviewBlock(r, s.review, r.x0 + 10 + INDENT);
+      });
+    }
+  }
+  if (d.bizplan) {
+    r.rule();
+    heading(r, "3. Biznes-reja topshirig'i");
+    const x = d.bizplan;
+    item(r, x.title, x.score != null ? `${fmt(x.score)} / ${fmt(x.max)} ball` : x.review?.aiScore != null ? `AI bahosi ${fmt(x.review.aiScore)} / ${fmt(x.max)} (o'qituvchi tasdiqlamagan)` : "baholanmagan", () => {
+      r.text(`${x.late ? "Muddatdan keyin topshirilgan · " : ""}Topshirilgan: ${dt(x.submittedAt) || "—"}${x.file ? ` · Fayl: ${x.file}` : ""}`, { size: 19, color: "#7a8a8d", x: r.x0 + 10 + INDENT, gap: 4 });
+      reviewBlock(r, x.review, r.x0 + 10 + INDENT);
+    });
+  }
+  r.footer(`${COURSE.brand} · ${u.name} · to'liq hisobot`);
+  return r.toPdf();
+}
+
+export async function render(el) {
+  const u = session.user || {};
+  if (Date.now() < AVAILABLE_FROM.getTime()) {
+    return mount(el, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "📄 To'liq hisobot"))),
+      emptyState("⏳", "Hisobot hali tayyor emas", "To'liq hisobot (mavzu ishlari, vazifalar va topshiriqlar — ballar va izohlar bilan) 2026-yil 16-dekabrdan boshlab PDF qilib yuklab olinadi."));
+  }
+  mount(el, loading());
+  let d;
+  try {
+    d = await api.get("my-report");
+  } catch (e) {
+    return mount(el, emptyState("⚠️", "Hisobotni yuklab bo'lmadi", e.message || "Keyinroq qayta urinib ko'ring."));
+  }
+  const nQ = d.topics.reduce((n, t) => n + t.questions.length, 0);
+  const nP = d.topics.reduce((n, t) => n + t.practice.length, 0);
+  const btn = h("button", { class: "btn lg", onclick: async () => {
+    btn.disabled = true; btn.textContent = "PDF tayyorlanmoqda…";
+    try {
+      saveBlobAs(await buildPdf(d), `hisobot-${(d.student.name || "talaba").replace(/[^\w]+/g, "_")}.pdf`);
+      toast("PDF tayyor", "ok");
+    } catch (ex) {
+      console.error("PDF xatosi:", ex);
+      toast("PDF yaratib bo'lmadi", "error");
+    }
+    btn.disabled = false; btn.textContent = "⬇ To'liq hisobotni PDF qilib yuklab olish";
+  } }, "⬇ To'liq hisobotni PDF qilib yuklab olish");
+  mount(el,
+    h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "📄 To'liq hisobot"), h("p", { class: "muted" }, `${d.subject.title} · ${d.student.name}`))),
+    h("div", { class: "card stack" },
+      h("p", {}, "PDF faylda quyidagilar to'liq izohlari va qo'yilgan baholari bilan jamlanadi:"),
+      h("ul", {},
+        h("li", {}, `Mavzular bo'yicha ishlar: ${d.topics.length} ta mavzu, ${nQ} ta nazorat savoli, ${nP} ta amaliy ish`),
+        h("li", {}, `O'qituvchi vazifalari: ${d.tasks.length} ta`),
+        d.assignment && h("li", {}, `20 ballik topshiriq: ${d.assignment.stages.length} ta bosqich`),
+        d.bizplan && h("li", {}, "Biznes-reja topshirig'i")),
+      h("div", { class: "row" }, btn)));
+}

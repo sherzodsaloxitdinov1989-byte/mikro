@@ -14,6 +14,7 @@ import * as selfStudy from "./pages/selfstudy.js";
 import * as assignment from "./pages/assignment.js";
 import * as exam from "./pages/exam.js";
 import * as result from "./pages/result.js";
+import * as report from "./pages/report.js";
 import * as tasks from "./pages/tasks.js";
 import * as meets from "./pages/meets.js";
 import * as subject from "./pages/subject.js";
@@ -58,6 +59,7 @@ const routes = [
   [/^\/tasks$/, tasks.render, { auth: true, student: "#/teacher/tasks" }],
   [/^\/tasks\/([\w-]+)$/, tasks.renderTask, { auth: true, student: "#/teacher/tasks" }],
   [/^\/result$/, result.render, { auth: true, student: "#/teacher/scores" }],
+  [/^\/report$/, report.render, { auth: true, student: "#/teacher/scores" }],
   [/^\/exam$/, exam.render, { auth: true, student: "#/teacher/exams" }],
   [/^\/exam\/([\w-]+)$/, exam.renderExam, { auth: true, student: "#/teacher/exams" }],
   [/^\/assignment$/, assignment.render, { auth: true, student: "#/teacher/assignment" }],
@@ -82,6 +84,7 @@ const NAV = [
   ["#/tasks", "Vazifalar", "🗂️"],
   ["#/exam", "Nazorat testi", "📝"],
   ["#/result", "Natijam", "📊"],
+  ["#/report", "Hisobot", "📄"],
   ["#/meets", "Jonli dars", "📹"],
   ["#/self-study", "Mustaqil ta'lim", "🧩"],
   UPDATES.length > 0 && ["#/updates", "Dolzarb", "🔄"],
@@ -157,7 +160,7 @@ function renderNav() {
   const isTeacher = user?.role === "teacher";
   document.documentElement.dataset.role = user ? user.role : "guest";
   // Talabaga xos bo'limlar (topshiriq, mustaqil ta'lim) o'qituvchi menyusida ko'rinmaydi: ular uchun o'qituvchi panelida alohida bo'lim bor.
-  const STUDENT_ONLY = ["#/result", "#/exam", "#/assignment", "#/tasks", "#/meets", "#/self-study"];
+  const STUDENT_ONLY = ["#/result", "#/report", "#/exam", "#/assignment", "#/tasks", "#/meets", "#/self-study"];
   let items = NAV.filter(([href]) => !(isTeacher && STUDENT_ONLY.includes(href)) && !(user && !isTeacher && href === "#/assignment" && !hasAssignment(user.group)) && !(href === "#/exam" && !(user && !isTeacher && hasExam(user.group)))); // 20 ballik topshiriq — faqat 331–334-25
   const stu = user && !isTeacher ? subjectOfGroup(user.group) : null;
   const ownSubject = stu && stu.key !== SUBJECTS[0].key ? stu : null; // asosiy fandan boshqa fan talabasi
