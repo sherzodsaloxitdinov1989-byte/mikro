@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Makroiqtisodiyot 2-oraliq nazorati (1–18-mavzular) savollar bazasi -> server/exam-bank-makro3.mjs
-400 ta: 280 nazariy (70%) + 120 murakkab masala (30%).
+600 ta: 420 nazariy (70%) + 180 murakkab masala (30%) (400 ta asosiy + 200 ta qo'shimcha: th_e.py, problems4.py, new15_18b.py).
 Hammasi yangi: 1–14-mavzular — th_a/b/c/d.py (nazariy) va problems3.py (masala); 15–18-mavzular — new15_18.py.
 To'g'ri javob o'rni qayta teng taqsimlanadi."""
 import sys, os, json, random, re, subprocess
@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "exam-src", "makro3")
 import new15_18 as N
 old = json.loads(subprocess.check_output(["node", "-e", "import('./server/exam-bank-makro2.mjs').then(m=>console.log(JSON.stringify(m.BANK)))"]))
 rnd = random.Random(20261215)
-import th_a, th_b, th_c, th_d, th_fix, problems3
+import th_a, th_b, th_c, th_d, th_fix, problems3, th_e, problems4, new15_18b as N2
 TH = {}
 for _m in (th_a, th_b, th_c, th_d):
     for _t, _v in _m.T.items(): TH.setdefault(_t, []).extend(_v)
@@ -31,6 +31,16 @@ for t in range(1, 15):
 for t in range(2, 15):
     for q, ok, bad, why in problems3.P[t][:PRQ[t]]:
         items.append({"t": t, "k": "pr", "q": q, "ok": ok, "bad": bad, "w": why})
+# 600 gacha yetkazish uchun qo'shimcha YANGI savollar (new=True): 1–14 nazariy 8 tadan, 2–14 masala 4 tadan, 15–18 nazariy 7 + masala 2 tadan
+for t in range(1, 15):
+    for q, ok, b1, b2, b3, why in th_e.T[t]:
+        items.append({"t": t, "k": "th", "q": q.strip(), "ok": ok.strip(), "bad": [b1.strip(), b2.strip(), b3.strip()], "w": why.strip(), "new": True})
+for t in range(2, 15):
+    for q, ok, bad, why in problems4.P[t]:
+        items.append({"t": t, "k": "pr", "q": q.strip(), "ok": ok, "bad": bad, "w": why, "new": True})
+for t in range(15, 19):
+    for q, ok, bad, why in N2.TH[t]: items.append({"t": t, "k": "th", "q": q.strip(), "ok": ok.strip(), "bad": [x.strip() for x in bad], "w": why.strip(), "new": True})
+    for q, ok, bad, why in N2.PR[t]: items.append({"t": t, "k": "pr", "q": q.strip(), "ok": ok.strip(), "bad": [x.strip() for x in bad], "w": why.strip(), "new": True})
 for t in range(15, 19):
     for q, ok, bad, why in N.TH[t]: items.append({"t": t, "k": "th", "q": q.strip(), "ok": ok.strip(), "bad": [x.strip() for x in bad], "w": why.strip()})
     for q, ok, bad, why in N.PR[t]: items.append({"t": t, "k": "pr", "q": q.strip(), "ok": ok.strip(), "bad": [x.strip() for x in bad], "w": why.strip()})
@@ -45,6 +55,18 @@ for i in items:
     assert len(o) == 4 and len(set(o)) == 4, i["q"][:60]
     assert not any(w in x.lower() for x in o for w in ("hammasi to", "barchasi to", "yuqoridagi")), i["q"][:60]
 assert len({i["q"] for i in items}) == len(items)
+# yangi nazariy savollarda to'g'ri javob eng uzun bo'lib qolmasligi uchun ko'pida bitta noto'g'ri variant tafsilot bilan uzaytiriladi
+TAILS = [" (boshqa sharoitlar teng bo‘lganda)", " (qisqa muddatda, resurslar o‘zgarmasa)", " va bu ta’sir vaqt o‘tishi bilan kuchayadi", " hamda narx darajasi bunga ta’sir qilmaydi", " (ko‘pchilik hollarda va uzoq muddatda ham)", ", chunki marginal tahlil buni taqozo qiladi", ", shu sababli iqtisodiy tanlov o‘zgarmaydi", " (bozor sharoiti o‘zgarmagan holda)"]
+for i in items:
+    if not i.get("new") or i["k"] != "th": continue
+    L = [len(o) for o in [i["ok"]] + i["bad"]]
+    if L[0] == max(L) and L.count(max(L)) == 1 and rnd.random() < 0.75:
+        j = rnd.randrange(3); b = i["bad"][j]
+        for tail in rnd.sample(TAILS, len(TAILS)):
+            if len(b) >= len(i["ok"]): break
+            if b.endswith((".", "?")): b = b[:-1]
+            b += tail
+        i["bad"][j] = b
 slots = [k % 4 for k in range(len(items))]; rnd.shuffle(slots)
 bank = []
 for i, s in zip(items, slots):
