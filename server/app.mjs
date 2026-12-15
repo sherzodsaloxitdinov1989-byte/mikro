@@ -3951,7 +3951,19 @@ async function buildReport(user) {
     const v = hideSimilar(a);
     return { no: a.no, max: stageMax(a.no, form), late: Boolean(a.late), file: clipTxt(a.file?.name, 120), work: clipTxt(a.text, 3500), submittedAt: a.submittedAt || "", score: v.teacher?.score ?? null, review: reportReview(v.ai, v.teacher) };
   }).sort((a, b) => a.no - b.no);
-  return ({ availableFrom, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form }, subject: results.subject, sem: results.sem, score: results.score || null, topics: topicList, tasks: taskItems, bizplan, assignment: subject === SUBJECTS[0].key && hasAssignment(user.group) ? { stages } : null, generatedAt: new Date().toISOString() });
+  const exams = [];
+  for (const exam of EXAMS) {
+    if (exam.subject !== subject) continue;
+    let rec = await db().get(attemptKey(exam.id, user.id));
+    if (rec && !rec.result) rec = await finalizeAttempt(exam, rec);
+    if (!rec && !exam.groups.includes(user.group)) continue;
+    const closeMs = toMs(examCloseOf(exam, user.group));
+    if (!rec && Date.now() <= closeMs) continue; // hali ochiq/boshlanmagan test hisobotga kirmaydi
+    const reveal = Date.now() > toMs(exam.closesAt);
+    const rv = rec?.result ? reviewOf(exam, rec, reveal) : [];
+    exams.push({ id: exam.id, title: exam.title, startedAt: rec?.startedAt || "", done: Boolean(rec?.result), correct: rec?.result?.correct ?? null, total: rec?.result?.total ?? exam.count, percent: rec?.result?.percent ?? null, percentRaw: rec?.result?.percentRaw ?? null, grade: rec?.result ? fiveScale(rec.result.percent) : null, integrityPct: rec?.result?.integrity?.percent || 0, revealed: reveal, review: rv.map((r) => ({ n: r.n + 1, q: clipTxt(r.q, 500), options: (r.options || []).map((o) => clipTxt(o, 300)), chosen: r.chosen, right: r.right ?? null, ok: r.ok, why: clipTxt(r.why, 500) })) });
+  }
+  return ({ availableFrom, exams, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form }, subject: results.subject, sem: results.sem, score: results.score || null, topics: topicList, tasks: taskItems, bizplan, assignment: subject === SUBJECTS[0].key && hasAssignment(user.group) ? { stages } : null, generatedAt: new Date().toISOString() });
 }
 
 async function adminScores(req) {

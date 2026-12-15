@@ -123,6 +123,21 @@ function renderStage(r, d, s) {
   item(r, `${s.no}-bosqich. ${st?.title || ""}`, gradeText(s), () => { submitLine(r, s); workText(r, s); reviewBlock(r, s.review, r.x0 + 10 + INDENT); });
 }
 
+function renderExam(r, x) {
+  item(r, x.title, x.done ? `${x.correct} / ${x.total} to'g'ri · ${x.percent}% · baho ${x.grade} / 5` : "ishlanmagan (baho yo'q)", () => {
+    if (x.startedAt) r.text(`Boshlangan: ${new Date(x.startedAt).toLocaleString("uz-UZ")}${x.integrityPct ? ` · qoidabuzarlik jarimasi −${x.integrityPct}% (jarimadan oldin ${x.percentRaw}%)` : ""}`, { size: 19, color: "#7a8a8d", x: r.x0 + 10 + INDENT, gap: 4 });
+    if (!x.done) return r.text("Test o'z vaqtida ishlanmagan.", { size: 21, color: "#a12b2b", x: r.x0 + 10 + INDENT, gap: 6 });
+    if (!x.revealed) return r.text("Savollar tahlili test vaqti tugagach ko'rinadi.", { size: 20, color: "#7a8a8d", x: r.x0 + 10 + INDENT, gap: 6 });
+    const L = "ABCD";
+    for (const q of x.review) {
+      r.text(`${q.n}. ${q.q}`, { size: 20, weight: 600, x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 2 });
+      r.text(`${q.ok ? "✓ To'g'ri" : q.chosen == null ? "✗ Javobsiz" : "✗ Noto'g'ri"}. Sizning javobingiz: ${q.chosen == null ? "—" : `${L[q.chosen]}) ${q.options[q.chosen]}`}${q.ok ? "" : ` · To'g'ri javob: ${q.right == null ? "—" : `${L[q.right]}) ${q.options[q.right]}`}`}`, { size: 19, color: q.ok ? "#0e6b62" : "#a12b2b", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 2 });
+      if (q.why && !q.ok) r.text(`Izoh: ${q.why}`, { size: 18, color: "#5b6b6e", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 6 });
+      else r.y += 4;
+    }
+  });
+}
+
 /** Barcha ishlar bitta hisobotda. */
 export async function buildPdf(d) {
   const r = new Report();
@@ -143,6 +158,7 @@ export async function buildPdf(d) {
     d.assignment.stages.forEach((s) => renderStage(r, d, s));
   }
   if (d.bizplan) { r.rule(); heading(r, "3. Biznes-reja topshirig'i"); renderTask(r, d.bizplan); }
+  if (d.exams?.length) { r.rule(); heading(r, "4. Nazorat testlari"); d.exams.forEach((x) => renderExam(r, x)); }
   r.footer(`${COURSE.brand} · ${d.student.name} · to'liq hisobot`);
   return r.toPdf();
 }
@@ -155,6 +171,7 @@ export function reportItems(d) {
   if (d.tasks.length) list.push({ group: "O'qituvchi vazifalari", key: "vazifalar", title: "Barcha vazifalar — bajarilgan ishlar va izohlar", grade: `${d.tasks.length} ta vazifa`, build: (r) => d.tasks.forEach((x) => renderTask(r, x)) });
   if (d.assignment) list.push({ group: "20 ballik topshiriq", key: "topshiriq20", title: "Barcha bosqichlar — talaba yuklagan ishlar va AI izohlari", grade: `${fmt(d.assignment.stages.reduce((n, s) => n + (s.score || 0), 0))} ball`, build: (r) => (d.assignment.stages.length ? d.assignment.stages.forEach((s) => renderStage(r, d, s)) : r.text("Topshirilgan bosqich yo'q.", { color: "#7a8a8d" })) });
   if (d.bizplan) list.push({ group: "Biznes-reja topshirig'i", key: "reja", title: d.bizplan.title, grade: gradeText(d.bizplan), build: (r) => renderTask(r, d.bizplan) });
+  if (d.exams?.length) list.push({ group: "Nazorat testlari", key: "nazorat", title: "Barcha nazorat testlari — natijalar va savollar tahlili", grade: `${d.exams.filter((x) => x.done).length} / ${d.exams.length} ishlangan`, build: (r) => d.exams.forEach((x) => renderExam(r, x)) });
   return list;
 }
 
