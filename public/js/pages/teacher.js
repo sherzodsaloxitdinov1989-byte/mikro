@@ -23,7 +23,7 @@ import { teacherView as tasksView } from "./tasks.js";
 import { COURSE as COURSE_ALL, formByKey, SUBJECTS, subjectOfGroup, subjectByKey, teacherSubjects } from "../../data/course.js";
 import { totalScore } from "../assignment-util.js";
 import { saveBlob } from "./assignment.js";
-import { buildPdf as buildReportPdf } from "./report.js";
+import { buildPdf as buildReportPdf, buildItemPdf, reportItems } from "./report.js";
 import { saveBlobAs } from "../pdf-report.js";
 
 const COHORTS = { experimental: "Tajriba (TG)", control: "Nazorat (NG)", unassigned: "Belgilanmagan" };
@@ -1545,7 +1545,26 @@ async function worksView(el) {
     btn.disabled = true;
     try {
       const d = await api.get(`admin/report?userId=${encodeURIComponent(st.id)}`);
-      saveBlobAs(await buildReportPdf(d), `hisobot-${(st.name || "talaba").replace(/[^\w]+/g, "_")}.pdf`);
+      const fname = (tail = "") => `hisobot-${(st.name || "talaba").replace(/[^\w]+/g, "_")}${tail}.pdf`;
+      const dl = (b, label, make, name) => async () => {
+        b.disabled = true; b.textContent = "PDF tayyorlanmoqda…";
+        try { saveBlobAs(await make(), name); } catch (e) { console.error(e); toast("PDF yaratilmadi", "error"); }
+        b.disabled = false; b.textContent = label;
+      };
+      const all = h("button", { class: "btn" }, "⬇ To'liq hisobot (barcha ishlar bitta PDF)");
+      all.onclick = dl(all, "⬇ To'liq hisobot (barcha ishlar bitta PDF)", () => buildReportPdf(d), fname());
+      const items = reportItems(d);
+      const groups = [...new Set(items.map((i) => i.group))];
+      modal(`📄 Hisobotlar — ${st.name}`, h("div", { class: "stack" },
+        h("p", { class: "muted small" }, `${d.subject.title} · guruh ${d.student.group}${d.score ? ` · jami ${d.score.total} / ${d.score.totalMax} ball` : ""}`),
+        h("div", { class: "row" }, all),
+        !items.length && h("div", { class: "alert alert-info" }, "Talaba hali ish topshirmagan."),
+        ...groups.map((g) => h("div", { class: "card stack" }, h("h4", {}, `${g} — alohida hisobotlar`),
+          h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("tbody", {}, items.filter((i) => i.group === g).map((it) => {
+            const bt = h("button", { class: "btn small ghost" }, "⬇ PDF");
+            bt.onclick = dl(bt, "⬇ PDF", () => buildItemPdf(d, it), fname(`-${it.key}`));
+            return h("tr", {}, h("td", {}, h("b", {}, it.title)), h("td", { class: "small" }, it.grade), h("td", {}, bt));
+          }))))))));
     } catch (e) { toast(e.message || "Hisobot yaratilmadi", "error"); }
     btn.disabled = false;
   };
