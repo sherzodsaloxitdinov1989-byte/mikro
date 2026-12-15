@@ -110,6 +110,13 @@ export const EXAMS = [
 /** Test shu guruh uchun qachon ochiladi (guruhga alohida vaqt belgilangan bo'lsa — o'sha). */
 export const startOf = (exam, group) => exam.starts?.[group] || exam.startsAt;
 
+/** Boshlash oynasi: test belgilangan vaqtdan boshlab shuncha daqiqa ichida boshlanishi kerak, keyin hech kim boshlay olmaydi. */
+export const START_WINDOW_MIN = 120;
+export const closeOf = (exam, group) => {
+  const byWindow = new Date(startOf(exam, group)).getTime() + START_WINDOW_MIN * 60_000;
+  return new Date(Math.min(byWindow, new Date(exam.closesAt).getTime())).toISOString();
+};
+
 export const examById = (id) => EXAMS.find((e) => e.id === id) || null;
 export const examsOfGroup = (group) => EXAMS.filter((e) => e.groups.includes(group));
 

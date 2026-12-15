@@ -13,7 +13,7 @@ import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
 import { prepare as dupPrepare, comparePair, explain as dupExplain } from "./dupreport.mjs";
 import { computeScore } from "./scores.mjs";
-import { examById, examsOfGroup, EXAMS, startOf as examStartOf, buildVariant, viewOf as examView, grade as examGrade, fiveScale } from "./exams.mjs";
+import { examById, examsOfGroup, EXAMS, startOf as examStartOf, closeOf as examCloseOf, buildVariant, viewOf as examView, grade as examGrade, fiveScale } from "./exams.mjs";
 import { computeRating, ratingMax, weeklyActivity, TIERS } from "../public/js/rating.js";
 import { itemAnalysis } from "./itemstats.mjs";
 import { synthesize, ttsEnabled, ttsModels, ttsKey, VOICES, STYLES, audioFormat } from "./tts.mjs";
@@ -2963,7 +2963,7 @@ function examFor(user, id) {
   if (!exam || user.role !== "student" || !exam.groups.includes(user.group)) throw new HttpError(404, "Nazorat testi topilmadi");
   return exam;
 }
-const examState = (exam, group, now = Date.now()) => (now < toMs(examStartOf(exam, group)) ? "soon" : now > toMs(exam.closesAt) ? "closed" : "open");
+const examState = (exam, group, now = Date.now()) => (now < toMs(examStartOf(exam, group)) ? "soon" : now > toMs(examCloseOf(exam, group)) ? "closed" : "open");
 
 /** Muddati o'tgan urinishni yakunlaydi (saqlangan javoblar bo'yicha baholanadi). */
 async function finalizeAttempt(exam, rec, force = false, byTimeout = false) {
@@ -3003,7 +3003,7 @@ async function examList(req) {
     const allowed = isAllowed(await loadAccess(exam.id), user.id);
     let rec = await db().get(attemptKey(exam.id, user.id));
     if (rec && !rec.result) rec = await finalizeAttempt(exam, rec);
-    out.push({ allowed, id: exam.id, title: exam.title, startsAt: examStartOf(exam, user.group), closesAt: exam.closesAt, durationMin: exam.durationMin, count: exam.count, state: examState(exam, user.group), attempt: rec ? { startedAt: rec.startedAt, deadline: rec.deadline, finished: Boolean(rec.result), result: rec.result && { correct: rec.result.correct, total: rec.result.total, percent: rec.result.percent } } : null });
+    out.push({ allowed, id: exam.id, title: exam.title, startsAt: examStartOf(exam, user.group), closesAt: examCloseOf(exam, user.group), durationMin: exam.durationMin, count: exam.count, state: examState(exam, user.group), attempt: rec ? { startedAt: rec.startedAt, deadline: rec.deadline, finished: Boolean(rec.result), result: rec.result && { correct: rec.result.correct, total: rec.result.total, percent: rec.result.percent } } : null });
   }
   return json({ exams: out, now: new Date().toISOString() });
 }
@@ -3020,7 +3020,7 @@ async function examStart(req, id) {
   const st = examState(exam, user.group);
   const startIso = examStartOf(exam, user.group);
   if (st === "soon") throw new HttpError(403, `Test hali boshlanmagan. Boshlanish vaqti: ${startIso.slice(0, 10)} soat ${startIso.slice(11, 16)}`);
-  if (st === "closed") throw new HttpError(403, "Test vaqti tugagan");
+  if (st === "closed") throw new HttpError(403, "Test boshlash vaqti tugagan: test belgilangan vaqtdan boshlab 2 soat ichida boshlanishi kerak edi");
   const now = Date.now();
   rec = { examId: id, userId: user.id, user: { name: user.name, group: user.group }, startedAt: new Date(now).toISOString(), deadline: new Date(now + exam.durationMin * 60_000).toISOString(), items: buildVariant(exam, user.group), answers: {}, result: null };
   await db().set(attemptKey(id, user.id), rec);
@@ -3070,7 +3070,7 @@ async function examSubmit(req, id) {
 
 async function adminExams(req) {
   const tch = await requireTeacher(req);
-  return json({ exams: EXAMS.filter((e) => canTeach(tch, e.subject)).map((e) => ({ id: e.id, title: e.title, subject: e.subject, groups: e.groups, startsAt: e.startsAt, starts: e.starts || null, closesAt: e.closesAt, durationMin: e.durationMin, count: e.count, bank: e.bank.length, topics: e.topics })) });
+  return json({ exams: EXAMS.filter((e) => canTeach(tch, e.subject)).map((e) => ({ id: e.id, title: e.title, subject: e.subject, groups: e.groups, startsAt: e.startsAt, starts: e.starts || null, closesAt: e.groups.map((g) => examCloseOf(e, g)).sort().pop(), durationMin: e.durationMin, count: e.count, bank: e.bank.length, topics: e.topics })) });
 }
 
 /** O'qituvchi: bitta talabaning test javoblari (qaysi savolga qanday javob bergani, to'g'ri javoblar bilan). */
@@ -3194,7 +3194,7 @@ async function adminExamReport(req, id) {
     };
   }));
   rows.sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
-  return json({ exam: { id: exam.id, title: exam.title, startsAt: exam.startsAt, starts: exam.starts || null, closesAt: exam.closesAt, durationMin: exam.durationMin, count: exam.count, groups: exam.groups, bank: exam.bank.length }, rows, generatedAt: new Date().toISOString(), penaltyRule: rulesFor(true) });
+  return json({ exam: { id: exam.id, title: exam.title, startsAt: exam.startsAt, starts: exam.starts || null, closesAt: exam.groups.map((g) => examCloseOf(exam, g)).sort().pop(), durationMin: exam.durationMin, count: exam.count, groups: exam.groups, bank: exam.bank.length }, rows, generatedAt: new Date().toISOString(), penaltyRule: rulesFor(true) });
 }
 
 /** O'qituvchi: talabaga testni qayta topshirishga ruxsat (texnik nosozlik bo'lsa). */
