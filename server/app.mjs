@@ -3840,7 +3840,7 @@ async function resultsOf(user, q) {
 }
 
 // ---------- Talabaning to'liq hisoboti (PDF uchun): mavzu ishlari, vazifalar va maxsus topshiriq — ballar va izohlar bilan ----------
-const REPORT_FROM = "2026-12-16T00:00:00+05:00"; // hisobot shu sanadan boshlab yuklab olinadi
+const REPORT_FROM = "2026-12-15T14:00:00+05:00"; // hisobot shu vaqtdan boshlab yuklab olinadi (Toshkent vaqti)
 const clipTxt = (v, n) => String(v ?? "").slice(0, n);
 const arrTxt = (a, n = 8, m = 500) => (Array.isArray(a) ? a.slice(0, n).map((x) => clipTxt(x, m)).filter(Boolean) : []);
 /** AI va o'qituvchi izohini talabaga ko'rinadigan, ixcham shaklga keltiradi. */
@@ -3865,8 +3865,22 @@ function reportReview(ai, teacher) {
 async function myReport(req) {
   const user = await requireUser(req);
   if (user.role !== "student") throw new HttpError(403, "Hisobot talabalar uchun");
-  if (Date.now() < new Date(REPORT_FROM).getTime()) throw new HttpError(403, "To'liq hisobot 2026-yil 16-dekabrdan boshlab yuklab olinadi", "NOT_YET");
+  if (Date.now() < new Date(REPORT_FROM).getTime()) throw new HttpError(403, "To'liq hisobot 2026-yil 15-dekabr soat 14:00 dan boshlab yuklab olinadi", "NOT_YET");
+  const missing = await unfinishedExams(user);
+  if (missing.length) throw new HttpError(403, `Hisobotni yuklab olish uchun nazorat testlarini bajarib bo'lishingiz kerak. Hali bajarilmagan: ${missing.join("; ")}`, "EXAMS_PENDING");
   return json(await buildReport(user));
+}
+
+/** Talabaning guruhi uchun ochilgan, unga ruxsat berilgan, lekin hali yakunlanmagan nazorat testlari. */
+async function unfinishedExams(user) {
+  const out = [];
+  for (const exam of EXAMS) {
+    if (!exam.groups.includes(user.group) || Date.now() < new Date(examStartOf(exam, user.group)).getTime()) continue;
+    if (!isAllowed(await loadAccess(exam.id), user.id)) continue;
+    const rec = await db().get(attemptKey(exam.id, user.id));
+    if (!rec?.result) out.push(exam.title);
+  }
+  return out;
 }
 
 /** O'qituvchi: talabaning tayyor hisobotini ko'radi va yuklab oladi (sana cheklovisiz). */

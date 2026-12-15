@@ -84,7 +84,7 @@ const NAV = [
   ["#/tasks", "Vazifalar", "🗂️"],
   ["#/exam", "Nazorat testi", "📝"],
   ["#/result", "Natijam", "📊"],
-  ["#/report", "Hisobot", "📄"],
+  ["#/report", "Hisobotlar", "📄"],
   ["#/meets", "Jonli dars", "📹"],
   ["#/self-study", "Mustaqil ta'lim", "🧩"],
   UPDATES.length > 0 && ["#/updates", "Dolzarb", "🔄"],
