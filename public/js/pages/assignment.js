@@ -5,6 +5,7 @@ import { toCSV } from "../stats.js";
 import { COURSE, formByKey, subjectOfGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../../data/course.js";
 import { Report, saveBlobAs } from "../pdf-report.js";
 import { assignmentFor, stageOf, groupOf, stageMax, deadlineOf, fmtScore, totalScore, assignmentClosed, stageClosed, closeLabel, lateFirstOpen, lateFirstLabel } from "../assignment-util.js";
+const isGradedSub = (s) => Boolean(s) && ((s.teacher?.score != null && !s.resubmitted) || (s.ai && !s.ai.estimated && (!s.ai.forSubmittedAt || s.ai.forSubmittedAt === s.submittedAt)));
 
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
 const fmtDue = (iso) => {
@@ -270,6 +271,7 @@ export async function renderStage(el, noParam) {
       btn.disabled = false;
     }
   } }, sub ? "Qayta yuborish" : "Hisobotni yuborish");
+  if (isGradedSub(sub) && !(Number(sub.extraAttempts) > 0)) { submitBtn.disabled = true; submitBtn.textContent = "Baholangan — qayta yuborib bo'lmaydi"; }
 
   const reviewBtn = h("button", { class: "btn ghost", disabled: !sub, onclick: async (e) => {
     const btn = e.target;

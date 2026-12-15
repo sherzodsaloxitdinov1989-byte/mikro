@@ -1292,6 +1292,7 @@ async function submitSelfStudy(req, taskId) {
   if (link && !/^https?:\/\//i.test(link)) throw new HttpError(400, "Havola http:// yoki https:// bilan boshlanishi kerak");
   const key = `selfstudy/${user.id}/${taskId}`;
   const prev = await db().get(key);
+  if (prev && prev.grade != null && !prev.resubmitted) throw new HttpError(403, GRADED_MSG, "GRADED");
   const item = {
     taskId: str(taskId, 80),
     taskTitle: str(b.taskTitle, 300),
@@ -1393,6 +1394,7 @@ async function assignUploadInit(req, no) {
   assertAssignGroup(user);
   await assertAssignOpen(user.id, no);
   stageParam(no, formKeyOf(user));
+  assertNotGraded(await db().get(assignKey(user.id, Number(no))));
   const b = await body(req);
   const name = str(b.name, 200);
   const size = Number(b.size);
@@ -1451,6 +1453,7 @@ async function assignSubmit(req, no) {
   const b = await body(req);
   const key = assignKey(user.id, stage.no);
   const prev = await db().get(key);
+  assertNotGraded(prev);
   let file = prev?.file || null;
   let text = prev?.text || "";
   let media = prev?.media || null;
@@ -1793,8 +1796,17 @@ async function myTasks(req) {
   return json({ tasks, now: new Date().toISOString(), aiEnabled: aiEnabled() });
 }
 
+/** Ish AI yoki o'qituvchi tomonidan baholanganmi (eskirgan yoki taxminiy AI bahosi hisobga olinmaydi). */
+const isGradedRec = (rec) => Boolean(rec) && ((rec.teacher?.score != null && !rec.resubmitted) || (rec.ai && !rec.ai.estimated && (!rec.ai.forSubmittedAt || rec.ai.forSubmittedAt === rec.submittedAt)));
+const GRADED_MSG = "Bu ish allaqachon baholangan — qayta yuklab bo'lmaydi. Zarur bo'lsa, o'qituvchiga murojaat qiling.";
+/** Baholangan ishni qayta yuklash man etiladi (o'qituvchi qo'shimcha urinish bergan bo'lsa — mumkin). */
+function assertNotGraded(rec) {
+  if (isGradedRec(rec) && (rec.attempts || 0) >= 1 + (Number(rec.extraAttempts) || 0)) throw new HttpError(403, GRADED_MSG, "GRADED");
+}
+
 /** Javob yuborish urinishlari tugaganmi (har bir topshiriqqa 3 martagacha). */
 function assertAttemptsLeft(rec, user) {
+  assertNotGraded(rec);
   const limit = usesAiWork(user) ? 1 + (Number(rec?.extraAttempts) || 0) : taskLib.attemptLimit(rec); // Mikroiqtisodiyot masofaviy/kunduzgi: vazifa bir marta topshiriladi
   if ((rec?.attempts || 0) >= limit) throw new HttpError(403, `Siz bu topshiriqqa javobni ${limit} marta yuborib bo'ldingiz — yangi urinish qolmadi. Zarur bo'lsa, o'qituvchiga murojaat qiling.`);
 }
