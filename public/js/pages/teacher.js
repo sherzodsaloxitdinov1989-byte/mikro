@@ -1559,7 +1559,7 @@ async function worksView(el) {
         h("p", { class: "muted small" }, `${d.subject.title} · guruh ${d.student.group}${d.score ? ` · jami ${d.score.total} / ${d.score.totalMax} ball` : ""}`),
         h("div", { class: "row" }, all),
         !items.length && h("div", { class: "alert alert-info" }, "Talaba hali ish topshirmagan."),
-        ...groups.map((g) => h("div", { class: "card stack" }, h("h4", {}, `${g} — alohida hisobotlar`),
+        ...groups.map((g) => h("div", { class: "card stack" }, h("h4", {}, `${g} — alohida fayl`),
           h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("tbody", {}, items.filter((i) => i.group === g).map((it) => {
             const bt = h("button", { class: "btn small ghost" }, "⬇ PDF");
             bt.onclick = dl(bt, "⬇ PDF", () => buildItemPdf(d, it), fname(`-${it.key}`));

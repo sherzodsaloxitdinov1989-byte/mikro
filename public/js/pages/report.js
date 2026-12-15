@@ -17,7 +17,7 @@ function reviewBlock(r, rv, x) {
   const t = (s, o = {}) => r.text(s, { size: 21, x, width: w, gap: 4, ...o });
   if (!rv) return;
   if (rv.estimated) t("Eslatma: AI xizmati ishlamagani uchun bu taxminiy baho (o'qituvchi tasdiqlagach yakunlanadi).", { color: "#a15c00", size: 19 });
-  if (rv.summary) t(`Xulosa: ${rv.summary}`);
+  if (rv.summary) t(`AI xulosasi: ${rv.summary}`);
   if (rv.requirements?.length) {
     t("Talablar:", { weight: 700, gap: 2 });
     for (const q of rv.requirements) t(`• ${q.text} — ${STATUS[q.status] || q.status}${q.note ? `. ${q.note}` : ""}`, { size: 19, color: "#3a4a4d", gap: 2 });
@@ -71,30 +71,56 @@ function scoreBox(r, d) {
 const gradeText = (x) => (x.score != null ? `${fmt(x.score)} / ${fmt(x.max)} ball` : x.review?.aiScore != null ? `AI bahosi ${fmt(x.review.aiScore)} / ${fmt(x.max)} (o'qituvchi tasdiqlamagan)` : "baholanmagan");
 const submitLine = (r, x) => r.text(`${x.late ? "Muddatdan keyin topshirilgan · " : ""}Topshirilgan: ${dt(x.submittedAt) || "—"}${x.file ? ` · Fayl: ${x.file}` : ""}`, { size: 19, color: "#7a8a8d", x: r.x0 + 10 + INDENT, gap: 4 });
 
-function renderTopic(r, t) {
+function renderLecture(r, t) {
   r.need(130);
   r.text(`${t.num}-mavzu. ${t.title}`, { size: 27, weight: 700, gap: 6 });
   if (t.quiz) r.text(`Mavzu testi: ${t.quiz.percent}% (${t.quiz.attempts} urinish)`, { size: 22, x: r.x0 + 10, gap: 6 });
+  if (!t.questions.length && !t.quiz) r.text("Bu mavzuda ma'ruza topshirig'i bajarilmagan.", { size: 21, color: "#7a8a8d", x: r.x0 + 10, gap: 6 });
   if (t.questions.length) {
     r.text("Nazorat savollari", { size: 23, weight: 700, color: "#3a4a4d", x: r.x0 + 10, gap: 4 });
     for (const q of t.questions) {
       item(r, q.question, q.pending ? "tekshirilmoqda" : `${fmt(q.score)} / ${q.max} ball`);
       if (q.answer) r.text(`Javobingiz: ${q.answer}`, { size: 20, color: "#5b6b6e", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 4 });
-      if (q.feedback) r.text(`Izoh: ${q.feedback}`, { size: 21, x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 4 });
+      if (q.feedback) r.text(`AI izohi: ${q.feedback}`, { size: 21, x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 4 });
       if (q.missing?.length) r.text(`Yetishmagan: ${q.missing.join("; ")}`, { size: 20, color: "#a12b2b", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 8 });
     }
   }
-  for (const p of t.practice) item(r, `Amaliy mashg'ulot: ${p.title}`, p.pending ? "tekshirilmoqda" : `${fmt(p.score)} / ${p.max} ball`, () => reviewBlock(r, p.review, r.x0 + 10 + INDENT));
   r.y += 8;
 }
 
+/** Talabaning o'z yechimi: matn, hisob-kitob javoblari, ochiq javoblar. */
+function workBlock(r, w, x) {
+  if (!w) return;
+  const wd = r.width - (x - r.x0);
+  const t = (s2, o = {}) => r.text(s2, { size: 19, color: "#5b6b6e", x, width: wd, gap: 3, ...o });
+  if (w.docText) { t("Yuklangan yechim (matn):", { weight: 700, color: "#3a4a4d" }); t(w.docText); }
+  for (const k of w.tasks || []) t(`Masala ${k.id}: ${(k.values || []).join("; ")}${k.work ? ` · yechim: ${k.work}` : ""}${k.ok === true ? " ✓" : k.ok === false ? " ✗" : ""}`);
+  (w.open || []).forEach((o, i) => o && t(`Ochiq topshiriq ${i + 1}: ${o}`));
+  if (w.conclusion) t(`Xulosa: ${w.conclusion}`);
+}
+
+function renderPractice(r, t) {
+  r.need(120);
+  r.text(`${t.num}-mavzu. ${t.title}`, { size: 27, weight: 700, gap: 6 });
+  if (!t.practice.length) r.text("Bu mavzuda amaliy topshiriq bajarilmagan.", { size: 21, color: "#7a8a8d", x: r.x0 + 10, gap: 6 });
+  for (const p of t.practice) item(r, p.title, p.pending ? "tekshirilmoqda" : `${fmt(p.score)} / ${p.max} ball`, () => { workBlock(r, p.work, r.x0 + 10 + INDENT); reviewBlock(r, p.review, r.x0 + 10 + INDENT); });
+  r.y += 8;
+}
+
+function renderTopic(r, t) {
+  renderLecture(r, t);
+  for (const p of t.practice) item(r, `Amaliy mashg'ulot: ${p.title}`, p.pending ? "tekshirilmoqda" : `${fmt(p.score)} / ${p.max} ball`, () => { workBlock(r, p.work, r.x0 + 10 + INDENT); reviewBlock(r, p.review, r.x0 + 10 + INDENT); });
+}
+
+const workText = (r, x) => x.work && r.text(`Talaba yuklagan ish (matn): ${x.work}`, { size: 19, color: "#5b6b6e", x: r.x0 + 10 + INDENT, width: r.width - 10 - INDENT, gap: 4 });
+
 function renderTask(r, x) {
-  item(r, x.title, gradeText(x), () => { submitLine(r, x); reviewBlock(r, x.review, r.x0 + 10 + INDENT); });
+  item(r, x.title, gradeText(x), () => { submitLine(r, x); workText(r, x); reviewBlock(r, x.review, r.x0 + 10 + INDENT); });
 }
 
 function renderStage(r, d, s) {
   const st = stageOf(s.no, d.student.form);
-  item(r, `${s.no}-bosqich. ${st?.title || ""}`, gradeText(s), () => { submitLine(r, s); reviewBlock(r, s.review, r.x0 + 10 + INDENT); });
+  item(r, `${s.no}-bosqich. ${st?.title || ""}`, gradeText(s), () => { submitLine(r, s); workText(r, s); reviewBlock(r, s.review, r.x0 + 10 + INDENT); });
 }
 
 /** Barcha ishlar bitta hisobotda. */
@@ -121,12 +147,13 @@ export async function buildPdf(d) {
   return r.toPdf();
 }
 
-/** Alohida hisobotlar ro'yxati: har bir mavzu ishi, vazifa va topshiriq uchun bittadan PDF. */
+/** Alohida hisobot fayllari: ma'ruza topshirig'i, amaliy topshiriqlar, vazifalar va (fanga qarab) 20 ballik topshiriq yoki biznes-reja. */
 export function reportItems(d) {
   const list = [];
-  d.topics.forEach((t) => list.push({ group: "Mavzu ishlari", key: `t${t.num}`, title: `${t.num}-mavzu. ${t.title}`, grade: t.quiz ? `test ${t.quiz.percent}%` : "", build: (r) => renderTopic(r, t) }));
-  d.tasks.forEach((x, i) => list.push({ group: "O'qituvchi vazifalari", key: `v${i + 1}`, title: x.title, grade: gradeText(x), build: (r) => renderTask(r, x) }));
-  if (d.assignment) d.assignment.stages.forEach((s) => list.push({ group: "20 ballik topshiriq", key: `b${s.no}`, title: `${s.no}-bosqich. ${stageOf(s.no, d.student.form)?.title || ""}`, grade: gradeText(s), build: (r) => renderStage(r, d, s) }));
+  list.push({ group: "Ma'ruza topshirig'i", key: "maruza", title: "Barcha mavzular — bajarilgan ishlar va AI izohlari", grade: `${d.topics.reduce((n, t) => n + t.questions.length, 0)} ta savol`, build: (r) => (d.topics.length ? d.topics.forEach((t) => { renderLecture(r, t); r.rule(); }) : r.text("Ma'ruza topshirig'i bajarilmagan.", { color: "#7a8a8d" })) });
+  list.push({ group: "Amaliy topshiriqlar", key: "amaliy", title: "Barcha mavzular — talaba bajargan amaliy ishlar", grade: `${d.topics.reduce((n, t) => n + t.practice.length, 0)} ta ish`, build: (r) => (d.topics.some((t) => t.practice.length) ? d.topics.filter((t) => t.practice.length).forEach((t) => { renderPractice(r, t); r.rule(); }) : r.text("Amaliy topshiriq bajarilmagan.", { color: "#7a8a8d" })) });
+  if (d.tasks.length) list.push({ group: "O'qituvchi vazifalari", key: "vazifalar", title: "Barcha vazifalar — bajarilgan ishlar va izohlar", grade: `${d.tasks.length} ta vazifa`, build: (r) => d.tasks.forEach((x) => renderTask(r, x)) });
+  if (d.assignment) list.push({ group: "20 ballik topshiriq", key: "topshiriq20", title: "Barcha bosqichlar — talaba yuklagan ishlar va AI izohlari", grade: `${fmt(d.assignment.stages.reduce((n, s) => n + (s.score || 0), 0))} ball`, build: (r) => (d.assignment.stages.length ? d.assignment.stages.forEach((s) => renderStage(r, d, s)) : r.text("Topshirilgan bosqich yo'q.", { color: "#7a8a8d" })) });
   if (d.bizplan) list.push({ group: "Biznes-reja topshirig'i", key: "reja", title: d.bizplan.title, grade: gradeText(d.bizplan), build: (r) => renderTask(r, d.bizplan) });
   return list;
 }
@@ -166,7 +193,7 @@ export async function render(el) {
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "📄 Hisobotlar"), h("p", { class: "muted" }, `${d.subject.title} · ${d.student.name}`))),
     h("div", { class: "card stack" }, h("h3", {}, "To'liq hisobot"), h("p", { class: "muted small" }, "Barcha ishlar — ballar va to'liq izohlar bilan — bitta PDF faylda."), h("div", { class: "row" }, all)),
     !items.length && h("div", { class: "alert alert-info" }, "Hali topshirilgan ish yo'q."),
-    ...groups.map((g) => h("div", { class: "card stack" }, h("h3", {}, `${g} — alohida hisobotlar`),
+    ...groups.map((g) => h("div", { class: "card stack" }, h("h3", {}, `${g} — alohida fayl`),
       h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("tbody", {}, items.filter((i) => i.group === g).map((it) => {
         const b = h("button", { class: "btn small" }, "⬇ PDF");
         b.onclick = dl(b, "⬇ PDF", () => buildItemPdf(d, it), fname(d, `-${it.key}`));

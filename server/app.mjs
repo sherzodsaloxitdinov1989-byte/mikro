@@ -3925,7 +3925,9 @@ async function buildReport(user) {
   for (const r of prs) {
     if (!tById.has(r.topicId)) continue;
     const rv = reportReview(r.review, r.teacher ? { score: r.teacher.grade, comment: r.teacher.comment, by: r.teacher.by, at: r.teacher.at } : null);
-    at(r.topicId).practice.push({ title: r.docx ? `Word yechim: ${clipTxt(r.docx.name, 80)}` : "Amaliy mashg'ulot javoblari", score: r.pending ? null : r.teacher?.grade ?? r.total, max: 10, pending: Boolean(r.pending), review: rv, at: r.createdAt || "" });
+    const ans = r.answers || {};
+    const doc = r.docx ? clipTxt((await db().get(`practicedoc/${r.topicId}/${user.id}`))?.text || ans.docText, 3500) : "";
+    at(r.topicId).practice.push({ title: r.docx ? `Word yechim: ${clipTxt(r.docx.name, 80)}` : "Amaliy mashg'ulot javoblari", score: r.pending ? null : r.teacher?.grade ?? r.total, max: 10, pending: Boolean(r.pending), review: rv, at: r.createdAt || "", work: { docText: doc, tasks: (Array.isArray(ans.tasks) ? ans.tasks.slice(0, 12) : []).map((t) => ({ id: clipTxt(t.id, 40), values: arrTxt((t.values || []).map(String), 8, 80), work: clipTxt(t.work, 1200), ok: t.ok })), open: arrTxt(ans.open, 6, 1500), conclusion: clipTxt(ans.conclusion, 1500) } });
   }
   for (const [tid, st] of Object.entries(prog?.topics || {})) {
     if (!tById.has(tid) || !st.quizAttempts) continue;
@@ -3941,13 +3943,13 @@ async function buildReport(user) {
     const task = taskMap.get(x.taskId);
     if (!task || (task.subject || SUBJECTS[0].key) !== subject) continue;
     const view = hideSimilar(x);
-    const item = { id: task.id, title: clipTxt(task.title, 200), max: task.max, due: task.due || "", late: Boolean(view.late), file: clipTxt(view.file?.name, 120), submittedAt: view.submittedAt || "", review: reportReview(view.ai, view.teacher), score: view.teacher?.score ?? null };
+    const item = { id: task.id, title: clipTxt(task.title, 200), max: task.max, due: task.due || "", late: Boolean(view.late), file: clipTxt(view.file?.name, 120), work: clipTxt(view.docText || view.text, 3500), submittedAt: view.submittedAt || "", review: reportReview(view.ai, view.teacher), score: view.teacher?.score ?? null };
     if (task.id === BIZPLAN_ID) bizplan = item; else taskItems.push(item);
   }
   taskItems.sort((a, b) => String(a.submittedAt).localeCompare(String(b.submittedAt)));
   const stages = asg.map((a) => {
     const v = hideSimilar(a);
-    return { no: a.no, max: stageMax(a.no, form), late: Boolean(a.late), file: clipTxt(a.file?.name, 120), submittedAt: a.submittedAt || "", score: v.teacher?.score ?? null, review: reportReview(v.ai, v.teacher) };
+    return { no: a.no, max: stageMax(a.no, form), late: Boolean(a.late), file: clipTxt(a.file?.name, 120), work: clipTxt(a.text, 3500), submittedAt: a.submittedAt || "", score: v.teacher?.score ?? null, review: reportReview(v.ai, v.teacher) };
   }).sort((a, b) => a.no - b.no);
   return ({ availableFrom, student: { name: user.name, group: user.group || "", idNumber: user.idNumber || "", form }, subject: results.subject, sem: results.sem, score: results.score || null, topics: topicList, tasks: taskItems, bizplan, assignment: subject === SUBJECTS[0].key && hasAssignment(user.group) ? { stages } : null, generatedAt: new Date().toISOString() });
 }
