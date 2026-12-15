@@ -3953,7 +3953,7 @@ async function buildReport(user) {
   }).sort((a, b) => a.no - b.no);
   const exams = [];
   for (const exam of EXAMS) {
-    if (exam.subject !== subject) continue;
+    if (exam.subject !== subject || exam.noScore) continue; // balli hisobga olinmaydigan eski test hisobotga kirmaydi: hisobotda 2 ta nazorat testi
     let rec = await db().get(attemptKey(exam.id, user.id));
     if (rec && !rec.result) rec = await finalizeAttempt(exam, rec);
     if (!rec && !exam.groups.includes(user.group)) continue;
