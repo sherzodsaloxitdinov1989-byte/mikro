@@ -3871,13 +3871,14 @@ async function myReport(req) {
   return json(await buildReport(user));
 }
 
-/** Talabaning guruhi uchun ochilgan, unga ruxsat berilgan, lekin hali yakunlanmagan nazorat testlari. */
+/** Talabaning guruhi uchun ochilgan, unga ruxsat berilgan, lekin hali yakunlanmagan nazorat testlari (vaqtida ishlamay, test yopilib qolganlar hisobga olinmaydi). */
 async function unfinishedExams(user) {
   const out = [];
   for (const exam of EXAMS) {
     if (!exam.groups.includes(user.group) || Date.now() < new Date(examStartOf(exam, user.group)).getTime()) continue;
     if (!isAllowed(await loadAccess(exam.id), user.id)) continue;
     const rec = await db().get(attemptKey(exam.id, user.id));
+    if (!rec && Date.now() > toMs(examCloseOf(exam, user.group))) continue; // vaqtida ishlamagan: test yopilgan, baho olmagan — qolgan hisobotlarni yuklay oladi
     if (!rec?.result) out.push(exam.title);
   }
   return out;
