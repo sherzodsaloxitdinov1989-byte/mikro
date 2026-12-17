@@ -265,6 +265,22 @@ async function dupsView(el) {
   await load();
 }
 
+/** Bosqichlar uzviyligi: ko'rsatkichlar bir-biriga mosligini tekshirish natijasi. */
+function chainCard(c) {
+  if (!c) return null;
+  const IC = { error: ["🔴", "alert-danger"], warn: ["🟡", "alert-warn"], info: ["ℹ️", "alert-info"], ok: ["✅", "alert-info"] };
+  const LK = { error: "🔴", warn: "🟡", ok: "✅", missing: "⬜" };
+  const links = c.links || [];
+  return h("div", { class: "card stack" },
+    h("h4", {}, `🔗 Bosqichlar uzviyligi va ko'rsatkichlar mosligi (🔴 ${c.counts.error} · 🟡 ${c.counts.warn} · ✅ ${c.counts.ok})`),
+    c.missing.length > 0 && h("div", { class: "alert alert-warn small" }, `Yuklanmagan bosqichlar: ${c.missing.join(", ")}-bosqich. Ular bilan bog'liq tekshiruvlar o'tkazilmadi.`),
+    c.findings.length ? c.findings.map((f) => h("div", { class: `alert ${IC[f.level][1]} small` }, h("b", {}, `${IC[f.level][0]} ${f.stage}-bosqich · ${f.title}. `), f.detail)) : h("p", { class: "muted small" }, "Tekshiriladigan ko'rsatkichlar topilmadi."),
+    links.length > 0 && h("details", {}, h("summary", {}, h("b", {}, `Bog'liq bosqichlar o'rtasidagi raqamlar (${links.length} ta bog'lanish)`)),
+      h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Bog'lanish", "Holat", "Izoh", "Umumiy raqamlar"].map((x) => h("th", {}, x)))),
+        h("tbody", {}, links.map((l) => h("tr", {}, h("td", {}, `${l.child}-bosqich ← ${l.parent}-bosqich`), h("td", {}, LK[l.status] || ""), h("td", {}, l.note), h("td", {}, (l.shared || []).join(", ") || "—"))))))),
+    h("p", { class: "muted small" }, `Tekshirilgan: ${c.checked.join("; ") || "—"}. Bu tekshiruv yordamchi: raqamlar jadval va tenglamalardan avtomatik o'qiladi, o'qilmagan joylarni qo'lda ko'rib chiqing.`));
+}
+
 /** Talaba tahlili: bitta talaba ishini barcha boshqa talabalar bilan solishtirish va non narxlarini bozor narxi bilan taqqoslash. */
 function studentAnalysisCard() {
   const out = h("div", { class: "stack" });
@@ -287,6 +303,7 @@ function studentAnalysisCard() {
         h("h4", {}, `🥖 Non narxlari (${d.prices.length} ta topildi, bozor narxidan farq qiladigani: ${d.offMarket} ta)`),
         d.prices.length ? h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Bosqich", "Narx", "Baho", "Ishdagi gap"].map((x) => h("th", {}, x)))), h("tbody", {}, priceRows(d.prices)))) : h("p", { class: "muted small" }, "Ishda non narxi topilmadi."),
         d.sameObject.length > 0 && h("div", { class: "alert alert-warn small" }, h("b", {}, `Shu ob'ekt (novvoyxona) tanlagan boshqa talabalar (${d.sameObject.length}): `), d.sameObject.map(who).join("; "))),
+      chainCard(d.chain),
       ...d.stages.map((st) => h("div", { class: "card stack" },
         h("h4", {}, `${st.no}-bosqich · ${st.words} so'z · ${st.compared} ta ish bilan solishtirildi${st.object ? ` · ob'ekt: «${st.object}»` : ""}`),
         st.matches.length ? st.matches.map((m) => {

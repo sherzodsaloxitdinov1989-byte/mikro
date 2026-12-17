@@ -13,6 +13,7 @@ import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
 import { prepare as dupPrepare, comparePair, explain as dupExplain } from "./dupreport.mjs";
 import { breadPrices, BREAD_MARKET } from "./studentanalysis.mjs";
+import { analyzeChain } from "./stagechain.mjs";
 import { computeScore } from "./scores.mjs";
 import { examById, examsOfGroup, EXAMS, startOf as examStartOf, closeOf as examCloseOf, buildVariant, viewOf as examView, grade as examGrade, fiveScale } from "./exams.mjs";
 import { computeRating, ratingMax, weeklyActivity, TIERS } from "../public/js/rating.js";
@@ -1745,7 +1746,11 @@ async function adminStudentAnalysis(req) {
   const sameObj = [];
   if (first?.object) for (const o of all) if (o.no === 1 && o.userId !== stu.id && dupPrepare(o, samples).objs.some((x) => sameObject(first.object, x))) sameObj.push({ userId: o.userId, name: o.user?.name, group: o.user?.group, form: o.form });
   const prices = stages.flatMap((x) => x.prices.map((p) => ({ ...p, stage: x.no })));
-  return json({ student: { id: stu.id, name: stu.name, group: stu.group, idNumber: stu.idNumber || "" }, market: BREAD_MARKET, stages, sameObject: sameObj, prices, offMarket: prices.filter((p) => !p.ok).length });
+  const formKey = mine[0]?.form || formKeyOf(stu);
+  const deps = Object.fromEntries(Array.from({ length: 11 }, (_, i) => i + 1).map((n) => [n, stageOf(n, formKey)?.dependsOn || []]));
+  const chain = analyzeChain(Object.fromEntries(mine.map((r) => [r.no, r.text])), deps, Object.fromEntries(stages.filter((x) => x.object).map((x) => [x.no, x.object])));
+  chain.titles = Object.fromEntries(Array.from({ length: 11 }, (_, i) => i + 1).map((n) => [n, stageOf(n, formKey)?.title || ""]));
+  return json({ student: { id: stu.id, name: stu.name, group: stu.group, idNumber: stu.idNumber || "" }, chain, market: BREAD_MARKET, stages, sameObject: sameObj, prices, offMarket: prices.filter((p) => !p.ok).length });
 }
 
 async function adminAssignment(req) {
