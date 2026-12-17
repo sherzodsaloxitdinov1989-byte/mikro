@@ -12,6 +12,7 @@ import { totalScore, assignmentClosed, stageClosed, closeLabel, LATE_FIRST_STAGE
 import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
 import { prepare as dupPrepare, comparePair, explain as dupExplain } from "./dupreport.mjs";
+import { breadPrices, BREAD_MARKET } from "./studentanalysis.mjs";
 import { computeScore } from "./scores.mjs";
 import { examById, examsOfGroup, EXAMS, startOf as examStartOf, closeOf as examCloseOf, buildVariant, viewOf as examView, grade as examGrade, fiveScale } from "./exams.mjs";
 import { computeRating, ratingMax, weeklyActivity, TIERS } from "../public/js/rating.js";
@@ -1710,6 +1711,42 @@ async function adminAssignDuplicates(req) {
   return json({ no, minPct, submitted, pairs: pairs.filter((p) => p.pct >= minPct || p.cos >= 85 || p.objects.length || p.sharedNumberCount >= 8).slice(0, 150), total: pairs.length });
 }
 const cosineQuick = (A, B) => cosineTf(A.tf, B.tf);
+
+/** O'qituvchi: bitta talaba 20 ballik topshirig'ini barcha boshqa talabalar ishlari bilan solishtirish + non narxlarini bozor narxi bilan taqqoslash. */
+async function adminStudentAnalysis(req) {
+  await requireTeacher(req);
+  const q = str(new URL(req.url).searchParams.get("q"), 120).toLowerCase().trim();
+  if (q.length < 3) throw new HttpError(400, "Talaba ID raqami yoki ismini kiriting (kamida 3 belgi)");
+  const students = (await getMany("user/")).filter((u) => u.role === "student" && hasAssignment(u.group));
+  const hits = students.filter((u) => (u.idNumber && String(u.idNumber).replace(/\s/g, "") === q.replace(/\s/g, "")) || u.id === q || String(u.name || "").toLowerCase().includes(q));
+  if (!hits.length) throw new HttpError(404, "Bunday talaba topilmadi (20 ballik topshiriq faqat 331-25…334-25 guruhlarida)");
+  if (hits.length > 1) return json({ candidates: hits.slice(0, 20).map((u) => ({ id: u.id, name: u.name, group: u.group, idNumber: u.idNumber || "" })) });
+  const stu = hits[0];
+  const samples = ["kunduzgi", "masofaviy"].map((f) => String(assignmentFor(f).sampleName || "").toLowerCase().replace(/[ʻʼ‘’'`´"«»“”]/g, "").replace(/\b(mchj|xk|ok|aj|yatt)\b/g, "").trim()).filter(Boolean);
+  const all = (await getMany("assign/")).filter((r) => r.text && r.text.length > 60);
+  const mine = all.filter((r) => r.userId === stu.id).sort((a, b) => a.no - b.no);
+  const stages = [];
+  for (const rec of mine) {
+    const A = dupPrepare(rec, samples);
+    const found = [];
+    for (const other of all) {
+      if (other.no !== rec.no || other.userId === stu.id) continue;
+      const B = dupPrepare(other, samples);
+      const cmp = comparePair(A, B);
+      if (cmp.pct < 10 && cmp.cos < 70 && !cmp.objects.length && cmp.sharedNumberCount < 5) continue;
+      const ex = dupExplain(cmp, rec.no);
+      found.push({ who: { userId: other.userId, name: other.user?.name, group: other.user?.group, form: other.form, submittedAt: other.submittedAt }, pct: cmp.pct, cos: cmp.cos, coveredPct: cmp.coveredPct, passages: cmp.passages.slice(0, 4), sharedNumbers: cmp.sharedNumbers, sharedNumberCount: cmp.sharedNumberCount, objects: cmp.objects, level: ex.level, summary: ex.summary, verdict: ex.verdict, prices: breadPrices(other.text).map((x) => ({ value: x.value, context: x.context })) });
+    }
+    found.sort((a, b) => ({ high: 0, medium: 1, low: 2 })[a.level] - ({ high: 0, medium: 1, low: 2 })[b.level] || b.pct - a.pct || b.cos - a.cos);
+    stages.push({ no: rec.no, submittedAt: rec.submittedAt, file: rec.file?.name || "", words: A.tokens.length, object: A.objs[0] || "", prices: breadPrices(rec.text), matches: found.slice(0, 8), compared: all.filter((o) => o.no === rec.no && o.userId !== stu.id).length });
+  }
+  // Bir xil ob'ekt (novvoyxona) tanlagan boshqa talabalar (1-bosqich)
+  const first = stages.find((x) => x.no === 1);
+  const sameObj = [];
+  if (first?.object) for (const o of all) if (o.no === 1 && o.userId !== stu.id && dupPrepare(o, samples).objs.some((x) => sameObject(first.object, x))) sameObj.push({ userId: o.userId, name: o.user?.name, group: o.user?.group, form: o.form });
+  const prices = stages.flatMap((x) => x.prices.map((p) => ({ ...p, stage: x.no })));
+  return json({ student: { id: stu.id, name: stu.name, group: stu.group, idNumber: stu.idNumber || "" }, market: BREAD_MARKET, stages, sameObject: sameObj, prices, offMarket: prices.filter((p) => !p.ok).length });
+}
 
 async function adminAssignment(req) {
   await requireTeacher(req);
@@ -5311,6 +5348,7 @@ const routes = [
   ["GET", /^assignment\/(\d{1,2})\/file$/, myAssignFile],
   ["GET", /^admin\/assignment$/, adminAssignment],
   ["GET", /^admin\/assignment-duplicates$/, adminAssignDuplicates],
+  ["GET", /^admin\/assignment\/student-analysis$/, adminStudentAnalysis],
   ["GET", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/file$/, adminAssignFile],
   ["PUT", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/grade$/, gradeAssignment],
   ["POST", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/review$/, adminAssignReview],

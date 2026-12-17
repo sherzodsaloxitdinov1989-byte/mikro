@@ -260,8 +260,49 @@ async function dupsView(el) {
   }
   const noSel = h("select", { onchange: (e) => ((no = Number(e.target.value)), load()) }, Array.from({ length: 11 }, (_, i) => h("option", { value: i + 1 }, `${i + 1}-bosqich`)));
   const minSel = h("select", { onchange: (e) => ((min = Number(e.target.value)), load()) }, [30, 40, 50, 70].map((v) => h("option", { value: v, selected: v === min }, `kamida ${v}% o'xshash`)));
-  mount(el, h("div", { class: "row wrap" }, noSel, minSel, h("button", { class: "btn ghost", onclick: () => load(true) }, "↻ Qayta hisoblash")), box);
+  const analysis = studentAnalysisCard();
+  mount(el, analysis, h("div", { class: "row wrap" }, noSel, minSel, h("button", { class: "btn ghost", onclick: () => load(true) }, "↻ Qayta hisoblash")), box);
   await load();
+}
+
+/** Talaba tahlili: bitta talaba ishini barcha boshqa talabalar bilan solishtirish va non narxlarini bozor narxi bilan taqqoslash. */
+function studentAnalysisCard() {
+  const out = h("div", { class: "stack" });
+  const input = h("input", { type: "search", placeholder: "Talaba ID raqami yoki ismi (masalan, 625339845471)", style: { minWidth: "320px" } });
+  const LEVEL = { high: ["🔴", "Yuqori ehtimol", "alert-danger"], medium: ["🟡", "Shubhali", "alert-warn"], low: ["⚪", "Kichik o'xshashlik", "alert-info"] };
+  const who = (x) => `${x.name} (${x.group || "—"})`;
+  const money = (v) => `${String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} so'm`;
+  async function run(q) {
+    out.replaceChildren(loading());
+    let d;
+    try { d = await api.get(`admin/assignment/student-analysis?q=${encodeURIComponent(q)}`); } catch (e) { return out.replaceChildren(h("div", { class: "alert alert-error" }, e.message)); }
+    if (d.candidates) return out.replaceChildren(h("div", { class: "card stack" }, h("b", {}, "Bir nechta talaba topildi, tanlang:"), ...d.candidates.map((c) => h("button", { class: "btn small ghost", onclick: () => run(c.id) }, `${c.name} — ${c.group}${c.idNumber ? ` · ID ${c.idNumber}` : ""}`))));
+    const mk = d.market.map((m) => `${m.name} — ${money(m.price)}`).join(", ");
+    const priceRows = (list) => list.map((p) => h("tr", {}, h("td", {}, p.stage ? `${p.stage}-bosqich` : ""), h("td", {}, h("b", {}, money(p.value))), h("td", {}, p.ok ? "✅ bozor narxiga mos" : `⚠️ ${p.market}dan ${p.diffPct > 0 ? "+" : ""}${p.diffPct}%`), h("td", { class: "small" }, p.context)));
+    out.replaceChildren(
+      h("div", { class: "card stack" },
+        h("h3", {}, `🔎 ${d.student.name} — ${d.student.group}${d.student.idNumber ? ` · ID ${d.student.idNumber}` : ""}`),
+        !d.stages.length && h("div", { class: "alert alert-info" }, "Bu talaba hali matnli ish yuklamagan."),
+        h("div", { class: "alert alert-info small" }, `Bozor narxi: ${mk}.`),
+        h("h4", {}, `🥖 Non narxlari (${d.prices.length} ta topildi, bozor narxidan farq qiladigani: ${d.offMarket} ta)`),
+        d.prices.length ? h("div", { class: "table-wrap" }, h("table", { class: "table small" }, h("thead", {}, h("tr", {}, ["Bosqich", "Narx", "Baho", "Ishdagi gap"].map((x) => h("th", {}, x)))), h("tbody", {}, priceRows(d.prices)))) : h("p", { class: "muted small" }, "Ishda non narxi topilmadi."),
+        d.sameObject.length > 0 && h("div", { class: "alert alert-warn small" }, h("b", {}, `Shu ob'ekt (novvoyxona) tanlagan boshqa talabalar (${d.sameObject.length}): `), d.sameObject.map(who).join("; "))),
+      ...d.stages.map((st) => h("div", { class: "card stack" },
+        h("h4", {}, `${st.no}-bosqich · ${st.words} so'z · ${st.compared} ta ish bilan solishtirildi${st.object ? ` · ob'ekt: «${st.object}»` : ""}`),
+        st.matches.length ? st.matches.map((m) => {
+          const [ic, lab, cls] = LEVEL[m.level];
+          return h("div", { class: "card stack", style: { background: "var(--surface-2)" } },
+            h("div", { class: "row between wrap" }, h("b", {}, `${ic} ${who(m.who)}`), h("span", { class: "badge" }, `${m.pct}% so'zma-so'z · ${m.cos}% mazmuniy`)),
+            h("div", { class: `alert ${cls} small` }, h("b", {}, `${lab}. `), m.verdict),
+            h("ul", {}, m.summary.map((x) => h("li", {}, x))),
+            m.objects.length > 0 && h("p", { class: "small" }, h("b", {}, "Bir xil ob'ekt: "), m.objects.join(", ")),
+            m.sharedNumbers.length > 0 && h("p", { class: "small" }, h("b", {}, "Bir xil raqamlar: "), m.sharedNumbers.join(", "), m.sharedNumberCount > m.sharedNumbers.length ? ` … (jami ${m.sharedNumberCount})` : ""),
+            m.prices.length > 0 && h("p", { class: "small" }, h("b", {}, "Ularning non narxlari: "), m.prices.map((p) => money(p.value)).join(", ")),
+            m.passages.length > 0 && h("details", { open: m.level === "high" }, h("summary", {}, h("b", {}, `📄 Umumiy parchalar (${m.passages.length} ta)`)), m.passages.map((x, i) => h("div", { class: "small", style: { whiteSpace: "pre-wrap", margin: "6px 0" } }, `${i + 1}. (${x.words} so'z) ${x.text}`))));
+        }) : h("p", { class: "muted small" }, "Boshqa talabalar ishlari bilan sezilarli o'xshashlik topilmadi."))));
+  }
+  return h("div", { class: "card stack" }, h("h3", {}, "🔎 Talaba ishini tahlil qilish"), h("p", { class: "muted small" }, "Talabaning 20 ballik topshiriq ishini barcha guruhlardagi boshqa talabalar ishlari bilan solishtiradi (umumiy jumlalar, raqamlar, bir xil ob'ekt) va non narxlarini bozor narxi bilan taqqoslaydi."),
+    h("div", { class: "row wrap" }, input, h("button", { class: "btn", onclick: () => input.value.trim() && run(input.value.trim()) }, "Tahlil qilish")), out);
 }
 
 async function scoresView(el) {
