@@ -1572,27 +1572,7 @@ async function adminAssignReview(req, uid, no) {
   return doAssignReview(owner, no, { limited: false });
 }
 
-const AI_REVIEW_V = 2; // 2: bosqichlar aro aniq tekshiruv bilan
-
-/** O'qituvchi: barcha talabalarning 20 ballik ishlarini yangi (puxta) AI tekshiruvidan o'tkazish — bo'laklab (har chaqiriqda bir nechta ish). */
-async function adminAssignRecheck(req) {
-  const teacher = requireFullTeacher(await requireTeacher(req));
-  const b = await body(req);
-  const group = str(b.group, 20);
-  const batch = Math.min(3, Math.max(1, Number(b.batch) || 2));
-  const students = (await getMany("user/")).filter((u) => u.role === "student" && hasAssignment(u.group) && (!group || u.group === group));
-  const byId = new Map(students.map((u) => [u.id, u]));
-  const recs = (await getMany("assign/")).filter((r) => byId.has(r.userId) && (r.text || "").trim().length >= 60);
-  const pending = recs.filter((r) => (r.ai?.v || 0) < AI_REVIEW_V).sort((x, y) => String(x.submittedAt).localeCompare(String(y.submittedAt)));
-  const lim = await bump(`ratelimit/adminassignreview/${teacher.id}/${new Date().toISOString().slice(0, 10)}`, 86_400_000, 1500);
-  if (!lim.ok) throw new HttpError(429, "Bugungi AI tekshiruvlar limiti tugadi");
-  const done = [], failed = [];
-  for (const r of pending.slice(0, batch)) {
-    try { await doAssignReview(byId.get(r.userId), r.no, { limited: false }); done.push({ name: r.user?.name, no: r.no }); }
-    catch (e) { failed.push({ name: r.user?.name, no: r.no, error: e.message }); const cur = await db().get(assignKey(r.userId, r.no)); if (cur) { cur.ai = { ...(cur.ai || {}), v: AI_REVIEW_V, recheckFailed: e.message }; await db().set(assignKey(r.userId, r.no), cur); } }
-  }
-  return json({ total: recs.length, pending: Math.max(0, pending.length - done.length - failed.length), done, failed });
-}
+const AI_REVIEW_V = 2; // 2: bosqichlar aro aniq tekshiruv bilan (faqat yangi yuklangan ishlar)
 
 /** Talabaning barcha yuklangan bosqichlari bo'yicha uzviylik tekshiruvi; shu bosqichga tegishli aniq topilmalar. */
 async function chainFor(uid, form, stageNo, current) {
@@ -2529,8 +2509,8 @@ async function practiceReview(req, topicId) {
         const raw = await completeText({
           system: `Sen OTM o'qituvchisi va ${COURSE.domain} bo'yicha ekspertsan. Javobni faqat berilgan JSON sxemasiga mos holda qaytar.`,
           messages: [{ role: "user", content: reviewPrompt(sub) + (attempt ? `\n\nMUHIM: FAQAT JSON obyekt qaytar. "scores" kalitlari: ${REVIEW_CRITERIA.map((c) => `${c.key} (0–${c.max})`).join(", ")}.` : "") }],
-          maxTokens: 4000,
-          effort: "low",
+          maxTokens: 8000,
+          effort: "high",
           format: { type: "json_schema", schema: REVIEW_SCHEMA },
         });
         review = parseReview(raw);
@@ -2580,7 +2560,7 @@ async function reviewPendingPractice(rec) {
   let review = null;
   for (let attempt = 0; attempt < 2 && !review; attempt++) {
     try {
-      const raw = await completeText({ system: `Sen OTM o'qituvchisi va ${courseOf(sub.topic.subject).domain} bo'yicha ekspertsan. Javobni faqat berilgan JSON sxemasiga mos holda qaytar.`, messages: [{ role: "user", content: reviewPrompt(sub) + (attempt ? `\n\nMUHIM: FAQAT JSON obyekt qaytar. "scores" kalitlari: ${REVIEW_CRITERIA.map((c) => `${c.key} (0–${c.max})`).join(", ")}.` : "") }], maxTokens: 4000, effort: "low", format: { type: "json_schema", schema: REVIEW_SCHEMA } });
+      const raw = await completeText({ system: `Sen OTM o'qituvchisi va ${courseOf(sub.topic.subject).domain} bo'yicha ekspertsan. Javobni faqat berilgan JSON sxemasiga mos holda qaytar.`, messages: [{ role: "user", content: reviewPrompt(sub) + (attempt ? `\n\nMUHIM: FAQAT JSON obyekt qaytar. "scores" kalitlari: ${REVIEW_CRITERIA.map((c) => `${c.key} (0–${c.max})`).join(", ")}.` : "") }], maxTokens: 8000, effort: "high", format: { type: "json_schema", schema: REVIEW_SCHEMA } });
       review = parseReview(raw);
     } catch (e) { console.error("AI amaliy tekshiruv xatosi:", e); }
   }
@@ -3571,7 +3551,7 @@ async function reviewPendingDocx(rec) {
   if (looksInjected(text)) review = { ...demoDocxReview(tasks, ""), scores: { formulas: 0, accuracy: 0, analysis: 0, case: 0, independence: 0 }, summary: "Fayl matnida baholovchiga ko'rsatma berishga urinish aniqlandi — 0 ball.", estimated: false, injected: true };
   else if (aiEnabled()) {
     // Bitta AI baholash (AI so'rovlarini tejash uchun)
-    const one = async () => { for (let a = 0; a < 2; a++) { try { const r = parseReview(await completeText({ system: `Sen OTM o'qituvchisi va ${COURSE.domain} bo'yicha ekspertsan. Javobni faqat berilgan JSON sxemasiga mos holda qaytar.`, messages: [{ role: "user", content: docxPrompt(topic, tasks, text) + (a ? `\n\nMUHIM: FAQAT JSON obyekt qaytar. "scores" kalitlari: ${REVIEW_CRITERIA.map((c) => `${c.key} (0–${c.max})`).join(", ")}.` : "") }], maxTokens: 4000, effort: "low", format: { type: "json_schema", schema: REVIEW_SCHEMA } })); if (r) return r; } catch (e) { console.error("AI Word amaliy tekshiruv xatosi:", e); } } return null; };
+    const one = async () => { for (let a = 0; a < 2; a++) { try { const r = parseReview(await completeText({ system: `Sen OTM o'qituvchisi va ${COURSE.domain} bo'yicha ekspertsan. Javobni faqat berilgan JSON sxemasiga mos holda qaytar.`, messages: [{ role: "user", content: docxPrompt(topic, tasks, text) + (a ? `\n\nMUHIM: FAQAT JSON obyekt qaytar. "scores" kalitlari: ${REVIEW_CRITERIA.map((c) => `${c.key} (0–${c.max})`).join(", ")}.` : "") }], maxTokens: 8000, effort: "high", format: { type: "json_schema", schema: REVIEW_SCHEMA } })); if (r) return r; } catch (e) { console.error("AI Word amaliy tekshiruv xatosi:", e); } } return null; };
     const r1 = await one();
     if (r1) review = r1;
   }
@@ -5393,7 +5373,6 @@ const routes = [
   ["GET", /^admin\/assignment\/student-analysis$/, adminStudentAnalysis],
   ["GET", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/file$/, adminAssignFile],
   ["PUT", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/grade$/, gradeAssignment],
-  ["POST", /^admin\/assignment\/recheck$/, adminAssignRecheck],
   ["POST", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/review$/, adminAssignReview],
   ["POST", /^practice\/([\w-]+)\/review$/, practiceReview],
   ["GET", /^practice\/([\w-]+)\/assigned$/, practiceAssigned],

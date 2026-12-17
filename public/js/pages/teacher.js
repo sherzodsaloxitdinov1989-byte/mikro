@@ -261,33 +261,8 @@ async function dupsView(el) {
   const noSel = h("select", { onchange: (e) => ((no = Number(e.target.value)), load()) }, Array.from({ length: 11 }, (_, i) => h("option", { value: i + 1 }, `${i + 1}-bosqich`)));
   const minSel = h("select", { onchange: (e) => ((min = Number(e.target.value)), load()) }, [30, 40, 50, 70].map((v) => h("option", { value: v, selected: v === min }, `kamida ${v}% o'xshash`)));
   const analysis = studentAnalysisCard();
-  mount(el, recheckCard(), analysis, h("div", { class: "row wrap" }, noSel, minSel, h("button", { class: "btn ghost", onclick: () => load(true) }, "↻ Qayta hisoblash")), box);
+  mount(el, analysis, h("div", { class: "row wrap" }, noSel, minSel, h("button", { class: "btn ghost", onclick: () => load(true) }, "↻ Qayta hisoblash")), box);
   await load();
-}
-
-/** Barcha talabalarning 20 ballik ishlarini puxta AI tekshiruvidan qayta o'tkazish (bo'laklab, jarayon ko'rsatiladi). */
-function recheckCard() {
-  const out = h("div", { class: "small" });
-  const groupSel = h("select", {}, h("option", { value: "" }, "Barcha guruhlar"), ...["331-25", "332-25", "333-25", "334-25"].map((g) => h("option", { value: g }, g)));
-  let running = false;
-  const btn = h("button", { class: "btn", onclick: async () => {
-    if (running) { running = false; return; }
-    if (!confirm("Tanlangan guruhdagi barcha yuklangan ishlar AI bilan qayta tekshiriladi. Bu bir necha daqiqa oladi. Davom etasizmi?")) return;
-    running = true; btn.textContent = "⏹ To'xtatish";
-    let done = 0, failed = 0, total = 0;
-    try {
-      while (running) {
-        const r = await api.post("admin/assignment/recheck", { group: groupSel.value, batch: 2 });
-        total = Math.max(total, r.total); done += r.done.length; failed += r.failed.length;
-        out.replaceChildren(h("div", { class: "alert alert-info" }, `Tekshirildi: ${done} ta · xato: ${failed} ta · qolgan: ${r.pending} ta (jami ${r.total} ta ish)`), ...r.failed.map((f) => h("div", { class: "alert alert-warn small" }, `${f.name || "—"} · ${f.no}-bosqich: ${f.error}`)));
-        if (!r.pending || (!r.done.length && !r.failed.length)) { toast("Hamma ish qayta tekshirildi", "ok"); break; }
-      }
-    } catch (e) { toast(e.message, "error"); }
-    running = false; btn.textContent = "🤖 Puxta AI tekshiruvini boshlash";
-  } }, "🤖 Puxta AI tekshiruvini boshlash");
-  return h("div", { class: "card stack" }, h("h3", {}, "🤖 Barcha ishlarni puxta AI bilan qayta tekshirish"),
-    h("p", { class: "muted small" }, "Har bir ish yangi qoidalar bilan tekshiriladi: tizim tenglama va jadvallarni o'zi qayta hisoblaydi, bosqichlar o'rtasidagi raqamlar mosligini aniqlaydi, natijani AI ga topshiradi va topilgan nomuvofiqlik uchun «izchillik» va «hisob-kitob» ballarini pasaytiradi. O'qituvchi qo'ygan ballar o'zgarmaydi. Jarayonni to'xtatsangiz, keyin qolgan joyidan davom etadi."),
-    h("div", { class: "row wrap" }, groupSel, btn), out);
 }
 
 /** Bosqichlar uzviyligi: ko'rsatkichlar bir-biriga mosligini tekshirish natijasi. */
