@@ -8,7 +8,7 @@ import { computeGame, certificateStatus, makeContext } from "../public/js/gamifi
 import { tutorSystem, searchAnswer } from "./tutor.mjs";
 import { TOPICS, TOPICS_ALL, COURSE, findTopic, courseOf } from "../public/data/topics.js";
 import { semestersOfSubject, semesterEnded, subjectByKey, formOfGroup, formByKey, semesterByNo, currentSemester, subjectOfGroup, groupsOfSubject, userHasContent, isMainUser, usesAiWork, extendedTaskDue, isFrozen, freezeMsg, isPlanStudent, hasProblemPart, PLAN_Q_MIN, PLAN_QUIZ_MIN, SUBJECTS, isRosterGroup, isGuestGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../public/data/course.js";
-import { totalScore, assignmentClosed, stageClosed, closeLabel, LATE_FIRST_STAGES, lateFirstOpen } from "../public/js/assignment-util.js";
+import { totalScore, assignmentClosed, stageClosed, stageOpen, stageOpensAt, assignmentForSem, closeLabel, LATE_FIRST_STAGES, lateFirstOpen } from "../public/js/assignment-util.js";
 import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
 import { prepare as dupPrepare, comparePair, explain as dupExplain } from "./dupreport.mjs";
@@ -1386,6 +1386,7 @@ async function myAssignment(req) {
 const FIRST_UPLOAD_PENALTY = 50;
 // 1–4-bosqichlar: muddat tugagan, lekin hali yuklamagan talaba bir marta yuklay oladi — ish chuqur AI tekshiruvidan o'tadi va baho 50% kamaytiriladi
 async function assertAssignOpen(uid, no) {
+  if (!stageOpen(no)) throw new HttpError(403, `${no}-bosqich hali ochilmagan: 4-semestr topshirig'i ${stageOpensAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Tashkent" })} dan yuklanadi.`);
   if (!stageClosed(no)) return;
   if (lateFirstOpen(no) && !(await db().get(assignKey(uid, Number(no))))) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha
   throw new HttpError(403, Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (31-oktyabr 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
@@ -1578,7 +1579,7 @@ const AI_REVIEW_V = 2; // 2: bosqichlar aro aniq tekshiruv bilan (faqat yangi yu
 async function chainFor(uid, form, stageNo, current) {
   const recs = (await getMany(`assign/${uid}/`)).filter((r) => r.text && r.text.length > 60 && r.no !== current.no);
   const texts = Object.fromEntries([...recs, current].map((r) => [r.no, r.text]));
-  const deps = Object.fromEntries(Array.from({ length: 11 }, (_, i) => i + 1).map((n) => [n, stageOf(n, form)?.dependsOn || []]));
+  const deps = Object.fromEntries(Array.from({ length: 21 }, (_, i) => i + 1).map((n) => [n, stageOf(n, form)?.dependsOn || []]));
   try {
     const c = analyzeChain(texts, deps, {});
     return c.findings.filter((f) => (f.level === "error" || f.level === "warn") && f.stage === Number(stageNo));
@@ -1764,9 +1765,9 @@ async function adminStudentAnalysis(req) {
   if (first?.object) for (const o of all) if (o.no === 1 && o.userId !== stu.id && dupPrepare(o, samples).objs.some((x) => sameObject(first.object, x))) sameObj.push({ userId: o.userId, name: o.user?.name, group: o.user?.group, form: o.form });
   const prices = stages.flatMap((x) => x.prices.map((p) => ({ ...p, stage: x.no })));
   const formKey = mine[0]?.form || formKeyOf(stu);
-  const deps = Object.fromEntries(Array.from({ length: 11 }, (_, i) => i + 1).map((n) => [n, stageOf(n, formKey)?.dependsOn || []]));
+  const deps = Object.fromEntries(Array.from({ length: 21 }, (_, i) => i + 1).map((n) => [n, stageOf(n, formKey)?.dependsOn || []]));
   const chain = analyzeChain(Object.fromEntries(mine.map((r) => [r.no, r.text])), deps, Object.fromEntries(stages.filter((x) => x.object).map((x) => [x.no, x.object])));
-  chain.titles = Object.fromEntries(Array.from({ length: 11 }, (_, i) => i + 1).map((n) => [n, stageOf(n, formKey)?.title || ""]));
+  chain.titles = Object.fromEntries(Array.from({ length: 21 }, (_, i) => i + 1).map((n) => [n, stageOf(n, formKey)?.title || ""]));
   return json({ student: { id: stu.id, name: stu.name, group: stu.group, idNumber: stu.idNumber || "" }, chain, market: BREAD_MARKET, stages, sameObject: sameObj, prices, offMarket: prices.filter((p) => !p.ok).length });
 }
 
@@ -3873,11 +3874,12 @@ async function computeScoreRows(subject, semNo) {
     const planScore = ps ? (planOnlyTeacher ? ps.teacher?.score ?? 0 : ps.teacher?.score ?? ps.ai?.suggested ?? 0) : 0;
     const planSource = ps ? (ps.teacher?.score != null ? "teacher" : !planOnlyTeacher && ps.ai?.suggested != null ? "ai" : null) : null;
     const midterm = manual?.grade ?? examGrade.get(u.id) ?? null;
-    const asg = hasAssignment(u.group) ? totalScore((asBy.get(u.id) || []).map((x) => ({ no: x.no, teacher: x.teacher, resubmitted: x.resubmitted })), form) : 0;
+    const asgItems = (asBy.get(u.id) || []).map((x) => ({ no: x.no, teacher: x.teacher, resubmitted: x.resubmitted }));
+    const asg = hasAssignment(u.group) ? totalScore(asgItems, form, assignmentForSem(form, sem.no) || undefined) : 0;
     const aiWork = usesAiWork(u);
     const planStu = isPlanStudent(u);
     const slots = examSlot.get(u.id) || {};
-    const r = computeScore({ ...(aiWork || planStu ? { qgrades: qgBy.get(u.id) || {} } : {}), subject, form, group: u.group, semNo: sem.no, planScore, planSource, assignScore: sem.no === 3 ? asg : manual?.asg ?? 0, midterms: planStu ? [manual?.grade ?? slots[1] ?? null, manual?.grade2 ?? slots[2] ?? null] : [manual?.grade ?? slots[1] ?? (slots[2] == null ? examGrade.get(u.id) : null) ?? null, manual?.grade2 ?? slots[2] ?? null], topics: planStu ? noTaskIds.map((t) => ({ ...t, qIdx: pickQuestions(u.id, topicObj.get(t.id)) })) : aiWork ? noTaskIds.map((t) => ({ ...t, qIdx: pickQuestions(u.id, topicObj.get(t.id)), questions: Math.min(t.questions, 5) })) : topics.map((t) => ({ ...t, practiceTaskIds: pickPractice(u.id, topicObj.get(t.id)).filter((p) => p.kind === "task").map((p) => p.id) })), progress: prog.get(u.id), reviews: (rv.get(u.id) || []).filter((x) => topicIds.has(x.topicId)).map((x) => ({ topicId: x.topicId, total: x.total, teacher: x.teacher })), midterm });
+    const r = computeScore({ ...(aiWork || planStu ? { qgrades: qgBy.get(u.id) || {} } : {}), subject, form, group: u.group, semNo: sem.no, planScore, planSource, assignScore: sem.no === 3 || (sem.no === 4 && hasAssignment(u.group)) ? asg : manual?.asg ?? 0, midterms: planStu ? [manual?.grade ?? slots[1] ?? null, manual?.grade2 ?? slots[2] ?? null] : [manual?.grade ?? slots[1] ?? (slots[2] == null ? examGrade.get(u.id) : null) ?? null, manual?.grade2 ?? slots[2] ?? null], topics: planStu ? noTaskIds.map((t) => ({ ...t, qIdx: pickQuestions(u.id, topicObj.get(t.id)) })) : aiWork ? noTaskIds.map((t) => ({ ...t, qIdx: pickQuestions(u.id, topicObj.get(t.id)), questions: Math.min(t.questions, 5) })) : topics.map((t) => ({ ...t, practiceTaskIds: pickPractice(u.id, topicObj.get(t.id)).filter((p) => p.kind === "task").map((p) => p.id) })), progress: prog.get(u.id), reviews: (rv.get(u.id) || []).filter((x) => topicIds.has(x.topicId)).map((x) => ({ topicId: x.topicId, total: x.total, teacher: x.teacher })), midterm });
     return { userId: u.id, name: u.name, group: u.group || "", form, idNumber: u.idNumber || "", email: u.email, asgManual: sem.no !== 3 && hasAssignment(u.group), midtermSource: manual?.grade != null ? "teacher" : examGrade.has(u.id) ? "exam" : null, ...r };
   }).sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name));
   return { sem: { ...sem, ended: semesterEnded(sem) }, rows };

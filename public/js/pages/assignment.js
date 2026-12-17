@@ -4,7 +4,7 @@ import { api, session } from "../api.js";
 import { toCSV } from "../stats.js";
 import { COURSE, formByKey, subjectOfGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../../data/course.js";
 import { Report, saveBlobAs } from "../pdf-report.js";
-import { assignmentFor, stageOf, groupOf, stageMax, deadlineOf, fmtScore, totalScore, assignmentClosed, stageClosed, closeLabel, lateFirstOpen, lateFirstLabel } from "../assignment-util.js";
+import { assignmentFor, assignmentForSem, assignmentsOf, assignmentOfStage, ASSIGNMENT4_OPEN, stageOpen, stageOpensAt, stageOf, groupOf, stageMax, deadlineOf, fmtScore, totalScore, assignmentClosed, stageClosed, closeLabel, lateFirstOpen, lateFirstLabel } from "../assignment-util.js";
 const isGradedSub = (s) => Boolean(s) && ((s.teacher?.score != null && !s.resubmitted) || (s.ai && !s.ai.estimated && (!s.ai.forSubmittedAt || s.ai.forSubmittedAt === s.submittedAt)));
 
 const MONTHS = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"];
@@ -87,13 +87,16 @@ export async function render(el) {
   mount(el, loading());
   const res = await api.get("assignment");
   const form = res.form;
-  const A = assignmentFor(form);
+  const list = assignmentsOf(form);
   const now = new Date(res.now);
   const subs = Object.fromEntries(res.items.map((s) => [s.no, s]));
-  const total = totalScore(res.items, form);
-  const done = res.items.length;
+  let A = list.find((a) => a.semester === (now >= ASSIGNMENT4_OPEN ? 4 : 3)) || list[0];
+  const draw = () => {
+  const total = totalScore(res.items, form, A);
+  const done = A.stages.filter((s) => subs[s.no]).length;
   mount(
     el,
+    list.length > 1 && h("div", { class: "row wrap" }, list.map((a) => h("button", { class: `btn small ${a === A ? "" : "ghost"}`, onclick: () => { A = a; draw(); } }, `${a.semester}-semestr topshirig'i`))),
     h("div", { class: "page-head" },
       h("div", {}, h("h1", {}, "Topshiriq"), h("p", { class: "muted" }, `${A.semester}-semestr · Mikroiqtisodiyot · ${formByKey(form)?.title || "Bakalavriat"} · ${A.stages.length} bosqich, jami ${A.total} ball`))),
     h("div", { class: "card accent" },
@@ -130,8 +133,10 @@ export async function render(el) {
                 h("p", { class: "small muted" }, `Natija: ${st.result}`),
                 st.dependsOn.length > 0 && h("p", { class: "small muted" }, `🔗 Tayanadi: ${st.dependsOn.map((d) => `${d}-bosqich${subs[d] ? "" : " (hali topshirilmagan)"}`).join(", ")}`),
                 sub?.teacher?.comment && h("div", { class: "alert alert-info small" }, "👩‍🏫 ", sub.teacher.comment)),
-              h("a", { class: `btn small ${sub ? "ghost" : ""}`, href: `#/assignment/${no}` }, sub ? "Ochish" : "Bajarish"));
+              stageOpen(no, now) ? h("a", { class: `btn small ${sub ? "ghost" : ""}`, href: `#/assignment/${no}` }, sub ? "Ochish" : "Bajarish") : h("span", { class: "badge" }, `${stageOpensAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", timeZone: "Asia/Tashkent" })} dan`));
           })))));
+  };
+  draw();
 }
 
 // ---------------- Talaba: bitta bosqich ----------------
@@ -219,7 +224,8 @@ export async function renderStage(el, noParam) {
   const late = now > deadlineOf(no, form);
   const closedAll = stageClosed(no, now);
   const firstOnly = closedAll && lateFirstOpen(no, now) && !sub; // 1–7-bosqichlar: yopilgandan keyin faqat birinchi marta yuklash (chuqur AI tekshiruvi, 50% jarima)
-  const closed = closedAll && !firstOnly;
+  const notOpen = !stageOpen(no, now);
+  const closed = (closedAll && !firstOnly) || notOpen;
 
   let picked = null;
   const fileInput = h("input", { type: "file", accept: ".docx", disabled: closed });
@@ -319,8 +325,9 @@ export async function renderStage(el, noParam) {
           h("a", { class: "chip chip-soft", href: `#/topics/t${st.topic}` }, `📖 ${st.topic}-mavzu nazariyasi`)))),
     dep,
     firstOnly && h("div", { class: "alert alert-warn" }, `⏰ Muddat (${closeLabel(no)} 23:59) tugagan. Siz bu bosqich hisobotini hali yuklamagansiz, shuning uchun bir marta yuklashingiz mumkin${lateFirstLabel(no)}: ish chuqur AI tekshiruvidan o'tadi va olingan bahodan 50% ayiriladi. Yuklagandan keyin uni o'zgartirib yoki qayta yuklab bo'lmaydi.`),
-    closed && h("div", { class: "alert alert-warn" }, `🔒 Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi). Endi hisobotni yuklab ham, o'zgartirib ham bo'lmaydi.`),
-    !closedAll && h("div", { class: "alert small" }, `🕒 Hisobotni ${closeLabel(no)} soat 23:59 gacha yuklash yoki o'zgartirish mumkin. Undan keyin tizim yopiladi.`),
+    notOpen && h("div", { class: "alert alert-warn" }, `⏳ ${no}-bosqich hali ochilmagan: 4-semestr topshirig'i ${stageOpensAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Tashkent" })} dan yuklanadi. Hozircha vazifalar va namuna bilan tanishib chiqing.`),
+    closed && !notOpen && h("div", { class: "alert alert-warn" }, `🔒 Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi). Endi hisobotni yuklab ham, o'zgartirib ham bo'lmaydi.`),
+    !closedAll && !notOpen && h("div", { class: "alert small" }, `🕒 Hisobotni ${closeLabel(no)} soat 23:59 gacha yuklash yoki o'zgartirish mumkin. Undan keyin tizim yopiladi.`),
     late && !closedAll && h("div", { class: "alert alert-warn" }, "⏰ Bu bosqich muddati tugagan. Hisobot qabul qilinadi, ammo kech topshirilgan deb belgilanadi va AI bahosidan 20% jarima ushlab qolinadi."),
     h("div", { class: "card" }, h("h3", {}, "🎯 Maqsad"), h("p", {}, st.goal), h("h3", {}, "📝 Bajariladigan vazifalar"), h("ol", {}, st.tasks.map((t) => h("li", {}, t))), h("h3", {}, "📦 Talab qilinadigan natija"), h("p", {}, st.result)),
     sample,
@@ -355,7 +362,9 @@ export async function teacherView(el) {
   const allRows = students.filter((u) => u.role === "student" && hasAssignment(u.group)); // faqat kunduzgi 331-25 … 334-25
   const formOf = (u) => u.studyForm || "kunduzgi";
   let curForm = "kunduzgi";
-  let A = assignmentFor(curForm);
+  let semNo = 3;
+  const pickA = () => assignmentForSem(curForm, semNo) || assignmentFor(curForm);
+  let A = pickA();
   let rows = allRows.filter((u) => formOf(u) === curForm);
   const by = new Map();
   for (const it of data.items) by.set(`${it.userId}/${it.no}`, it);
@@ -399,7 +408,7 @@ export async function teacherView(el) {
   // Ta'lim shakli bo'yicha alohida topshiriq: kunduzgi va masofaviy topshiriqlar bosqichlari va matnlari farq qiladi
   const formTabs = h("div", { class: "segmented role-switch" }, (COURSE.studyForms || []).filter((f) => f.key === "kunduzgi").map((f) => h("label", { class: `seg ${f.key === curForm ? "active" : ""}` }, h("input", { type: "radio", name: "assignForm", value: f.key, checked: f.key === curForm, onchange: () => {
     curForm = f.key;
-    A = assignmentFor(curForm);
+    A = pickA();
     rows = allRows.filter((u) => formOf(u) === curForm);
     formTabs.querySelectorAll(".seg").forEach((x) => x.classList.toggle("active", x.querySelector("input").value === curForm));
     fillGroups();
@@ -417,10 +426,11 @@ export async function teacherView(el) {
         })]));
 
   const pending = data.items.filter((i) => i.teacher?.score == null || i.resubmitted).length;
-  const noteText = () => `${assignmentFor(curForm).title}. ● — topshirilgan, baholanmagan · ⏰ — muddatdan keyin topshirilgan · raqam — qo'yilgan ball · · — topshirilmagan. Katakni bosib hisobotni ko'ring va ball qo'ying. Bosqich balli: guruh balli guruhdagi bosqichlar soniga teng bo'linadi (${assignmentFor(curForm).groups.map((g) => `${g.stages[0]}–${g.stages[g.stages.length - 1]} → ${fmtScore(Math.round((g.max / g.stages.length) * 100) / 100)}`).join("; ")}).`;
+  const noteText = () => `${pickA().title}. ● — topshirilgan, baholanmagan · ⏰ — muddatdan keyin topshirilgan · raqam — qo'yilgan ball · · — topshirilmagan. Katakni bosib hisobotni ko'ring va ball qo'ying. Bosqich balli: guruh balli guruhdagi bosqichlar soniga teng bo'linadi (${assignmentFor(curForm).groups.map((g) => `${g.stages[0]}–${g.stages[g.stages.length - 1]} → ${fmtScore(Math.round((g.max / g.stages.length) * 100) / 100)}`).join("; ")}).`;
   const note = h("p", { class: "small muted" }, noteText());
   mount(el,
     formTabs,
+    h("div", { class: "row wrap" }, [3, 4].map((n) => h("button", { class: `btn small ${n === semNo ? "" : "ghost"}`, onclick: (e) => { semNo = n; A = pickA(); [...e.target.parentNode.children].forEach((b, i) => b.classList.toggle("ghost", [3, 4][i] !== n)); fillGroups(); draw(); note.textContent = noteText(); } }, `${n}-semestr topshirig'i`))),
     h("div", { class: "row between wrap" },
       h("div", { class: "row wrap" }, sel, search),
       h("div", { class: "row wrap" }, h("span", { class: "badge badge-warn" }, `${pending} ta baholanmagan`), h("button", { class: "btn ghost", onclick: async (e) => {

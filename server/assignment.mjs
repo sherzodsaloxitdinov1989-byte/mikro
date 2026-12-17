@@ -3,8 +3,8 @@
 import { COURSE } from "../public/data/course.js";
 import { ORIGINALITY_SCHEMA, originalityPrompt, parseOriginality } from "./originality.mjs";
 
-export { assignmentFor, stageOf, groupOf, stageMax, deadlineOf } from "../public/js/assignment-util.js";
-import { assignmentFor, stageOf, groupOf, stageMax } from "../public/js/assignment-util.js";
+export { assignmentFor, assignmentOfStage, stageOf, groupOf, stageMax, deadlineOf } from "../public/js/assignment-util.js";
+import { assignmentFor, assignmentOfStage, stageOf, groupOf, stageMax } from "../public/js/assignment-util.js";
 
 export const CRITERIA = [
   { key: "data", name: "Sub'ekt va ma'lumotlarning aniqligi, real/asoslanganligi", max: 20 },
@@ -76,7 +76,7 @@ export function sampleOverlap(stage, text) {
 }
 
 export function reviewPrompt({ stage, text, prior, user, form, images = [], media = null, chain = [] }) {
-  const A = assignmentFor(form);
+  const A = assignmentOfStage(stage.no, form);
   const g = groupOf(stage.no, form);
   const deps = stage.dependsOn.length ? stage.dependsOn.map((n) => `${n}-bosqich`).join(", ") : "yo'q (bu bosqich boshlang'ich)";
   // Oldingi bosqichlar: 1-bosqich (sub'ekt tavsifi) to'liqroq, qolganlari qisqaroq; umumiy hajm cheklangan
@@ -92,7 +92,7 @@ export function reviewPrompt({ stage, text, prior, user, form, images = [], medi
   const parts = resultParts(stage);
   return `Sen "${COURSE.title}" fanidan (${COURSE.domain}) tajribali va talabchan, lekin adolatli OTM o'qituvchisisan. Talabaning "${A.title}" topshirig'ining ${stage.no}-bosqichini PUXTA tekshir.
 
-TOPSHIRIQ HAQIDA: talaba semestr boshida bitta real yoki shartli tadbirkorlik sub'ektini tanlaydi (1-bosqich) va BARCHA 11 bosqichni shu sub'ekt misolida bajaradi. Bosqichlar o'zaro uzviy bog'liq: keyingi bosqichdagi raqamlar, mahsulot, narxlar va xarajatlar oldingi bosqichlar bilan mos kelishi shart.
+TOPSHIRIQ HAQIDA: talaba semestr boshida bitta real yoki shartli tadbirkorlik sub'ektini tanlaydi (1-bosqich) va BARCHA bosqichlarni shu sub'ekt misolida bajaradi.${stage.no > 11 ? " Bu 4-SEMESTR topshirig'i (12–21-bosqichlar): talaba 3-semestrda (1–11-bosqichlar) tanlagan SHU SUB'EKT bilan ishlashni davom ettiradi — sub'ekt, mahsulot, narx, hajm va xarajat raqamlari 3-semestr hisobotlariga (ayniqsa 2-, 8-, 9-bosqich) mos kelishi shart; mos kelmasa 'consistency' mezonini keskin pasayt." : ""} Bosqichlar o'zaro uzviy bog'liq: keyingi bosqichdagi raqamlar, mahsulot, narxlar va xarajatlar oldingi bosqichlar bilan mos kelishi shart.
 Bu bosqich bog'liq bo'lgan bosqichlar: ${deps}. Hamma bosqichlar 1-bosqichdagi sub'ektga tegishli.
 
 ${stage.no}-BOSQICH: ${stage.title}

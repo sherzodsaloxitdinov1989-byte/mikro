@@ -2,7 +2,7 @@
 // Ballar o'qituvchi nazoratidagi va faol o'qishga asoslangan: nazariya, test, amaliyot, mustaqil ish, topshiriq, faollik va rag'bat.
 import { TOPICS } from "../data/topics.js";
 import { semesterByNo } from "../data/course.js";
-import { assignmentFor, totalScore } from "./assignment-util.js";
+import { assignmentForSem, totalScore } from "./assignment-util.js";
 
 export const RATING_RULES = [
   { key: "read", icon: "📖", name: "Mavzu nazariyasini o'qish", rule: "mavzu uchun 2 ball" },
@@ -77,7 +77,7 @@ export function ratingMax(semNo, form) {
     quiz: topics.filter((t) => t.quiz?.length).length * 15,
     practice: topics.filter((t) => t.practice?.tasks?.length || t.practice?.open?.length).length * 15,
     selfStudy: topics.reduce((n, t) => n + t.selfStudy.length * 10, 0),
-    assignment: sem && assignmentFor(form).semester === sem.no ? 100 : 0,
+    assignment: sem && assignmentForSem(form, sem.no) ? 100 : 0,
     activity: 50,
     bonus: 0,
   };
@@ -110,8 +110,8 @@ export function computeRating(ev, semNo) {
     if (!sem || num < sem.topics[0] || num > sem.topics[1] || s.resubmitted) continue;
     b.selfStudy += ssPoints[s.grade] || 0;
   }
-  const A = assignmentFor(ev.form);
-  if (sem && A.semester === sem.no) b.assignment = totalScore(ev.assign || [], ev.form) * 5;
+  const A = sem ? assignmentForSem(ev.form, sem.no) : null;
+  if (A) b.assignment = totalScore(ev.assign || [], ev.form, A) * 5;
   const { from, to } = windowOf(sem);
   const days = Object.keys(ev.progress?.activity || {}).filter((k) => ev.progress.activity[k] > 0 && k >= from && k <= to).sort();
   b.activity = Math.min(30, days.length * 0.5) + Math.min(20, longestRun(days));

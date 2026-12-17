@@ -3,7 +3,7 @@ import { h, mount, toast, loading, emptyState } from "../ui.js";
 import { api, session } from "../api.js";
 import { Report, saveBlobAs } from "../pdf-report.js";
 import { COURSE, formByKey } from "../../data/course.js";
-import { assignmentFor, stageOf } from "../assignment-util.js";
+import { assignmentFor, assignmentsOf, stageOf } from "../assignment-util.js";
 
 const AVAILABLE_FROM = new Date("2026-12-15T14:00:00+05:00");
 const fmt = (n) => (n === null || n === undefined ? "—" : String(Math.round(Number(n) * 100) / 100).replace(".", ","));
@@ -152,7 +152,8 @@ export async function buildPdf(d) {
   if (d.assignment) {
     r.rule();
     heading(r, "3. 20 ballik topshiriq");
-    const A = assignmentFor(d.student.form);
+    const used = assignmentsOf(d.student.form).filter((a) => a.stages.some((x) => d.assignment.stages.some((s) => s.no === x.no)));
+    const A = used.length ? { title: used.map((a) => a.title).join("; "), total: used.reduce((n, a) => n + a.total, 0) } : assignmentFor(d.student.form);
     r.text(`${A.title} — to'plangan ball: ${fmt(d.assignment.stages.reduce((n, s) => n + (s.score || 0), 0))} / ${A.total}`, { size: 24, weight: 600, gap: 10 });
     if (!d.assignment.stages.length) r.text("Topshirilgan bosqich yo'q.", { color: "#7a8a8d" });
     d.assignment.stages.forEach((s) => renderStage(r, d, s));

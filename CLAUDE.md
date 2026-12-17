@@ -45,6 +45,7 @@ Ixtiyoriy bo'lim: **tahlil laboratoriyasi** (`features.lab`). U faqat moliyaviy 
 | `public/data/updates.js` | Darslikdagi eskirgan ma'lumotlarning yangi qiymatlari | Faktcheking (internet qidiruvi) |
 | `public/data/course.js → semesters` | Semestrlar: mavzular oralig'i, o'qish muddati (reyting shu muddatda yig'iladi, tugagach qotiriladi). Reyting qoidalari va darajalari: `public/js/rating.js` | Qo'lda |
 | `public/data/assignment.js`, `assignment-masofaviy.js` | 3-semestr topshirig'i: kunduzgi (`scripts/import-assignment.py`, fayldan) va masofaviy (`scripts/build-assignment-masofaviy.py`) ta'lim shakllari uchun alohida; muddat va ballar shu skriptlardagi sozlamalarda |
+| `public/data/assignment4.js` | 4-semestr topshirig'i (12–21-bosqichlar, kunduzgi 331–334-25): 3-semestrda tanlangan sub'ekt bilan davom etadi; bosqich raqami = mavzu raqami; yuklash 2027-02-08 dan (`public/js/assignment-util.js → ASSIGNMENT4_OPEN`); muddat va ballar `groups` da | Qo'lda |
 | `public/slides/NN.pdf` | Dars taqdimotlari | `python3 scripts/convert-slides.py manbalar/` yoki darslikdan `node scripts/make-slides.mjs` |
 | `public/data/tb/*`, `public/slides/tb/`, `public/img/book/tb/` | «Tadbirkorlik asoslari» fani (15 mavzu) | `scripts/import-tadbirkorlik.py`, `apply-tests.py --subject tb`, `apply-practice.py --subject tb`, `make-slides.mjs --subject tb` |
 

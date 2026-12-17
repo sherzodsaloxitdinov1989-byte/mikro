@@ -16,12 +16,33 @@ const MASOFAVIY = await (async () => {
   }
 })();
 
+const KUNDUZGI4 = await (async () => {
+  try {
+    return (await import("../data/assignment4.js")).ASSIGNMENT;
+  } catch {
+    return EMPTY;
+  }
+})();
+
 export const ASSIGNMENTS = { kunduzgi: KUNDUZGI, masofaviy: MASOFAVIY };
+/** 4-semestr topshirig'i (12–21-bosqichlar): hozircha faqat kunduzgi ta'lim. */
+export const ASSIGNMENTS4 = { kunduzgi: KUNDUZGI4 };
+export const assignment4For = (form) => ASSIGNMENTS4[form] || null;
+/** Ta'lim shakli uchun barcha semestr topshiriqlari (3-semestr, keyin 4-semestr). */
+export const assignmentsOf = (form) => [assignmentFor(form), assignment4For(form)].filter((a) => a && a.stages.length);
+/** Semestr raqami bo'yicha topshiriq (yo'q bo'lsa — null). */
+export const assignmentForSem = (form, semNo) => assignmentsOf(form).find((a) => a.semester === Number(semNo)) || null;
+/** Bosqich qaysi topshiriqqa tegishli (1–11 — 3-semestr, 12–21 — 4-semestr). */
+export const assignmentOfStage = (no, form) => assignmentsOf(form).find((a) => a.stages.some((s) => s.no === Number(no))) || assignmentFor(form);
+/** 4-semestr topshirig'i yuklash uchun ochiladigan vaqt (4-semestr boshlanishi, Toshkent vaqti). */
+export const ASSIGNMENT4_OPEN = new Date("2027-02-08T00:00:00+05:00");
+export const stageOpensAt = (no) => (Number(no) >= 12 ? ASSIGNMENT4_OPEN : null);
+export const stageOpen = (no, now = new Date()) => !stageOpensAt(no) || now >= stageOpensAt(no);
 export const DEFAULT_FORM = "kunduzgi";
 /** Ta'lim shakli bo'yicha topshiriq (aniqlanmagan bo'lsa — kunduzgi). */
 export const assignmentFor = (form) => ASSIGNMENTS[form] || ASSIGNMENTS[DEFAULT_FORM];
-export const stageOf = (no, form) => assignmentFor(form).stages.find((s) => s.no === Number(no)) || null;
-export const groupOf = (no, form) => assignmentFor(form).groups.find((g) => g.stages.includes(Number(no))) || null;
+export const stageOf = (no, form) => assignmentsOf(form).flatMap((a) => a.stages).find((s) => s.no === Number(no)) || null;
+export const groupOf = (no, form) => assignmentsOf(form).flatMap((a) => a.groups).find((g) => g.stages.includes(Number(no))) || null;
 /** Bosqich uchun maksimal ball: guruh balli guruhdagi bosqichlar soniga teng bo'linadi (7/4, 6/3, 7/4). */
 export const stageMax = (no, form) => {
   const g = groupOf(no, form);
@@ -41,13 +62,12 @@ export const EXTENDED_STAGES = [5, 6, 7];
 /** 8–11-bosqichlar (3-guruh): yuklash muddati 2026-yil 23-dekabr 23:59 gacha. */
 export const DEC_CLOSE = new Date("2026-12-23T23:59:59+05:00");
 export const DEC_STAGES = [8, 9, 10, 11];
-export const stageCloseAt = (no) => (DEC_STAGES.includes(Number(no)) ? DEC_CLOSE : EXTENDED_STAGES.includes(Number(no)) ? EXTENDED_CLOSE : ASSIGNMENT_CLOSE);
+export const stageCloseAt = (no) => (Number(no) >= 12 ? new Date(`${assignment4For("kunduzgi")?.groups.find((g) => g.stages.includes(Number(no)))?.due || "2027-06-12"}T23:59:59+05:00`) : DEC_STAGES.includes(Number(no)) ? DEC_CLOSE : EXTENDED_STAGES.includes(Number(no)) ? EXTENDED_CLOSE : ASSIGNMENT_CLOSE);
 export const stageClosed = (no, now = new Date()) => now > stageCloseAt(no);
-export const closeLabel = (no) => (DEC_STAGES.includes(Number(no)) ? "23-dekabr" : EXTENDED_STAGES.includes(Number(no)) ? "30-noyabr" : "31-oktyabr");
+export const closeLabel = (no) => (Number(no) >= 12 ? stageCloseAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", timeZone: "Asia/Tashkent" }) : DEC_STAGES.includes(Number(no)) ? "23-dekabr" : EXTENDED_STAGES.includes(Number(no)) ? "30-noyabr" : "31-oktyabr");
 export const fmtScore = (n) => (n == null ? "—" : String(Math.round(n * 100) / 100).replace(".", ","));
 /** Talabaning umumiy balli: faqat o'qituvchi qo'ygan ballar, har bir guruh uchun guruh maksimalidan oshmaydi. */
-export function totalScore(items, form) {
-  const A = assignmentFor(form);
+export function totalScore(items, form, A = assignmentFor(form)) {
   const by = new Map(items.map((i) => [i.no, i]));
   let sum = 0;
   for (const g of A.groups) {
