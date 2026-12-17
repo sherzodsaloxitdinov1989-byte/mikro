@@ -75,7 +75,7 @@ export function sampleOverlap(stage, text) {
   return { total: sample.size, hit: hit.length, ratio: sample.size ? hit.length / sample.size : 0 };
 }
 
-export function reviewPrompt({ stage, text, prior, user, form, images = [], media = null }) {
+export function reviewPrompt({ stage, text, prior, user, form, images = [], media = null, chain = [] }) {
   const A = assignmentFor(form);
   const g = groupOf(stage.no, form);
   const deps = stage.dependsOn.length ? stage.dependsOn.map((n) => `${n}-bosqich`).join(", ") : "yo'q (bu bosqich boshlang'ich)";
@@ -115,6 +115,10 @@ TIZIMNING AVTOMATIK TEKSHIRUVI: namuna jadvali/tahlilidagi ${ov.total} ta xarakt
 HISOBOT WORD FAYLDAN OLINGAN. Matnda rasmlar o'z o'rnida [RASM n] belgisi bilan, Word diagrammalari esa [DIAGRAMMA ...: ma'lumotlari] ko'rinishida berilgan.
 ${images.length ? `Hisobotdagi ${images.length} ta rasm (${images.map((n) => "RASM " + n).join(", ")}) so'rov oxirida ilova qilingan. Ularni albatta ko'r: grafik/chizmalarning o'qlari va nomlari, egri chiziqlar shakli va joylashuvi, muhim nuqtalar (kesishish, optimum), yozuvlar va raqamlar matndagi hisob-kitoblarga mos kelishini tekshir. Rasm jadval yoki hisobning skrinshoti bo'lsa, undagi raqamlarni ham o'qib tekshir. Grafikdagi xato (noto'g'ri egri chiziq, belgilanmagan o'qlar, mos kelmaydigan qiymat) "mistakes" ga yozilsin.` : "Hisobotda AI ko'ra oladigan rasm yo'q."}
 ${media?.skipped ? `${media.skipped} ta rasm AI uchun yaroqsiz formatda yoki katta: ularni baholay olmaysan — buning uchun jazolama, faqat shu haqda eslat.` : ""}
+
+BOSQICHLAR ARO ANIQ TEKSHIRUV (tizim tenglama va jadvallarni o'zi qayta hisobladi; bu natijalarga ishon, lekin ishda tasdiqla):
+${chain.length ? chain.map((f) => `- [${f.level === "error" ? "XATO" : "SHUBHA"}] ${f.title}: ${f.detail}`).join("\n") : "- Tizim bu bosqichda bosqichlar o'rtasida aniq nomuvofiqlik topmadi (lekin o'zing ham izchillikni tekshir)."}
+Yuqoridagi XATO bandlarini "checks" ga kirit (ok=false), "consistency" yoki "calc" ballini shunga mos pasaytir va "mistakes" da aynan ko'rsat.
 
 TALABA ${stage.no}-BOSQICH HISOBOTI (talaba: ${user.name}):
 <<<HISOBOT BOSHI
@@ -195,7 +199,7 @@ const shareOf = (items, total) => (total ? items.reduce((n, i) => n + (i.status 
  * AI bahosini qat'iy qoidalar bilan tekshiradi: ballar vazifa/natija bajarilishi, hisob xatolari,
  * namunadan ko'chirish va topshirilmagan bog'liq bosqichlarga mos kelishi shart. Tuzatishlar `adjustments` da yoziladi.
  */
-export function finalizeReview(review, { stage, text, prior }) {
+export function finalizeReview(review, { stage, text, prior, chain = [] }) {
   const r = { ...review, scores: { ...review.scores }, adjustments: [] };
   const cap = (key, v, why) => {
     const c = CRITERIA.find((x) => x.key === key);
@@ -226,6 +230,17 @@ export function finalizeReview(review, { stage, text, prior }) {
     cap("result", 8, "hisobot juda qisqa");
     cap("analysis", 8, "hisobot juda qisqa");
   }
+  // Bosqichlar aro aniq tekshiruv (tenglama, jadval, bog'liq bosqich raqamlari): AI e'tiborsiz qoldirsa ham ball chegaralanadi
+  const errs = chain.filter((f) => f.level === "error");
+  const warns = chain.filter((f) => f.level === "warn");
+  if (errs.length) {
+    cap("consistency", Math.max(2, CRITERIA[4].max - errs.length * 5), `bosqichlar aro ${errs.length} ta aniq nomuvofiqlik`);
+    cap("calc", Math.max(5, CRITERIA[1].max - errs.length * 5), `tizim hisobi bo'yicha ${errs.length} ta xato`);
+  } else if (warns.length) cap("consistency", CRITERIA[4].max - warns.length * 3, `bosqichlar aro ${warns.length} ta shubhali joy`);
+  const have = new Set(r.mistakes || []);
+  const extra = [...errs, ...warns].map((f) => `${f.title}: ${f.detail}`).filter((m) => !have.has(m));
+  if (extra.length) r.mistakes = [...(r.mistakes || []), ...extra];
+  if (chain.length) r.chain = chain.map((f) => ({ level: f.level, stage: f.stage, title: f.title, detail: f.detail }));
   return r;
 }
 

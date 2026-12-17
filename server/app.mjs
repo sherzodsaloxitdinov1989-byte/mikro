@@ -1572,6 +1572,42 @@ async function adminAssignReview(req, uid, no) {
   return doAssignReview(owner, no, { limited: false });
 }
 
+const AI_REVIEW_V = 2; // 2: bosqichlar aro aniq tekshiruv bilan
+
+/** O'qituvchi: barcha talabalarning 20 ballik ishlarini yangi (puxta) AI tekshiruvidan o'tkazish — bo'laklab (har chaqiriqda bir nechta ish). */
+async function adminAssignRecheck(req) {
+  const teacher = requireFullTeacher(await requireTeacher(req));
+  const b = await body(req);
+  const group = str(b.group, 20);
+  const batch = Math.min(3, Math.max(1, Number(b.batch) || 2));
+  const students = (await getMany("user/")).filter((u) => u.role === "student" && hasAssignment(u.group) && (!group || u.group === group));
+  const byId = new Map(students.map((u) => [u.id, u]));
+  const recs = (await getMany("assign/")).filter((r) => byId.has(r.userId) && (r.text || "").trim().length >= 60);
+  const pending = recs.filter((r) => (r.ai?.v || 0) < AI_REVIEW_V).sort((x, y) => String(x.submittedAt).localeCompare(String(y.submittedAt)));
+  const lim = await bump(`ratelimit/adminassignreview/${teacher.id}/${new Date().toISOString().slice(0, 10)}`, 86_400_000, 1500);
+  if (!lim.ok) throw new HttpError(429, "Bugungi AI tekshiruvlar limiti tugadi");
+  const done = [], failed = [];
+  for (const r of pending.slice(0, batch)) {
+    try { await doAssignReview(byId.get(r.userId), r.no, { limited: false }); done.push({ name: r.user?.name, no: r.no }); }
+    catch (e) { failed.push({ name: r.user?.name, no: r.no, error: e.message }); const cur = await db().get(assignKey(r.userId, r.no)); if (cur) { cur.ai = { ...(cur.ai || {}), v: AI_REVIEW_V, recheckFailed: e.message }; await db().set(assignKey(r.userId, r.no), cur); } }
+  }
+  return json({ total: recs.length, pending: Math.max(0, pending.length - done.length - failed.length), done, failed });
+}
+
+/** Talabaning barcha yuklangan bosqichlari bo'yicha uzviylik tekshiruvi; shu bosqichga tegishli aniq topilmalar. */
+async function chainFor(uid, form, stageNo, current) {
+  const recs = (await getMany(`assign/${uid}/`)).filter((r) => r.text && r.text.length > 60 && r.no !== current.no);
+  const texts = Object.fromEntries([...recs, current].map((r) => [r.no, r.text]));
+  const deps = Object.fromEntries(Array.from({ length: 11 }, (_, i) => i + 1).map((n) => [n, stageOf(n, form)?.dependsOn || []]));
+  try {
+    const c = analyzeChain(texts, deps, {});
+    return c.findings.filter((f) => (f.level === "error" || f.level === "warn") && f.stage === Number(stageNo));
+  } catch (e) {
+    console.error("Bosqichlar uzviyligi tekshiruvi xatosi:", e);
+    return [];
+  }
+}
+
 async function doAssignReview(user, no, { limited }) {
   assertAssignGroup(user);
   const form = formKeyOf(user);
@@ -1595,7 +1631,8 @@ async function doAssignReview(user, no, { limited }) {
       console.error("Word rasmlarini o'qib bo'lmadi:", e);
     }
   }
-  const input = { stage, text: rec.text, prior, user, form, images: images.map((i) => i.n), media: rec.media };
+  const chain = await chainFor(user.id, form, stage.no, rec);
+  const input = { stage, text: rec.text, prior, user, form, images: images.map((i) => i.n), media: rec.media, chain };
   let review = null;
   if (aiEnabled() && rec.deep) {
     // Chuqur tekshiruv: bitta qat'iy AI tekshiruvi (AI so'rovlarini tejash uchun)
@@ -1629,7 +1666,7 @@ async function doAssignReview(user, no, { limited }) {
   const afterIntegrity = Math.round(reduceBy(lp.percent, integrity?.percent));
   const cpen = contentPenalty(rec); // jiddiy mazmun kamchiliklari (hajm, mavzuga mosligi, natija qismlari, mazmuniy nusxa, takroriy ob'ekt) — ko'pi bilan 60%
   const percent = Math.round(reduceBy(afterIntegrity, cpen?.percent));
-  rec.ai = { ...review, originality: orig, percentRaw, latePenalty: lp.latePenalty, integrity: integrity && { ...integrity, before: lp.percent }, contentPenalty: cpen && { ...cpen, before: afterIntegrity }, percent, suggested: suggestedScore(stage.no, percent, form), max: stageMax(stage.no, form), forSubmittedAt: rec.submittedAt, ai: !review.estimated, model: review.estimated ? null : modelName(), at: new Date().toISOString(), missing: prior.filter((p) => stage.dependsOn.includes(p.no) && !p.sub).map((p) => p.no) };
+  rec.ai = { ...review, v: AI_REVIEW_V, originality: orig, percentRaw, latePenalty: lp.latePenalty, integrity: integrity && { ...integrity, before: lp.percent }, contentPenalty: cpen && { ...cpen, before: afterIntegrity }, percent, suggested: suggestedScore(stage.no, percent, form), max: stageMax(stage.no, form), forSubmittedAt: rec.submittedAt, ai: !review.estimated, model: review.estimated ? null : modelName(), at: new Date().toISOString(), missing: prior.filter((p) => stage.dependsOn.includes(p.no) && !p.sub).map((p) => p.no) };
   await db().set(key, rec);
   quota.n++;
   await db().set(quotaKey, quota);
@@ -5356,6 +5393,7 @@ const routes = [
   ["GET", /^admin\/assignment\/student-analysis$/, adminStudentAnalysis],
   ["GET", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/file$/, adminAssignFile],
   ["PUT", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/grade$/, gradeAssignment],
+  ["POST", /^admin\/assignment\/recheck$/, adminAssignRecheck],
   ["POST", /^admin\/assignment\/([\w-]+)\/(\d{1,2})\/review$/, adminAssignReview],
   ["POST", /^practice\/([\w-]+)\/review$/, practiceReview],
   ["GET", /^practice\/([\w-]+)\/assigned$/, practiceAssigned],
