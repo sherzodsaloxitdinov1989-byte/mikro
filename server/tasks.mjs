@@ -132,7 +132,7 @@ export function submissionText(rec) {
   return `${typed}\n\n[FAYLDAGI MATN]\n${doc}`;
 }
 
-export function reviewPrompt({ task, text, user, images = [], media = null, late = false }) {
+export function reviewPrompt({ task, text, user, images = [], media = null, late = false, check = null }) {
   const crit = task.criteria;
   const COURSE = courseOf(task.subject);
   const hasRef = Boolean(task.reference);
@@ -147,7 +147,7 @@ SHARTI:
 ${clip(task.description, 8000)}
 ${task.rubric ? `\nO'QITUVCHINING TEKSHIRISH KO'RSATMASI (talabaga ko'rsatilmaydi, ALBATTA amal qil):\n${clip(task.rubric, 3000)}\n` : ""}${hasRef ? `\nNAMUNAVIY JAVOB / TO'G'RI JAVOBLAR (faqat tekshirish uchun, talabaga ko'rsatma):\n${clip(task.reference, 6000)}\n` : ""}
 ${imgNote ? `${imgNote}\n` : ""}${media?.skipped ? `${media.skipped} ta rasm AI uchun yaroqsiz formatda yoki katta: ularni baholay olmaysan, buning uchun jazolama, faqat shu haqda eslat.\n` : ""}
-TALABA ISHI (talaba: ${user.name}). Matnda rasmlar o'z o'rnida [RASM n], Word diagrammalari [DIAGRAMMA ...] bilan belgilangan:
+${check?.findings?.length ? `TIZIMNING ANIQ HISOB-KITOB TEKSHIRUVI (jadval yig'indilari, tushum zanjiri, soliq, kredit va foyda qoidaviy qayta hisoblangan; ishonch bilan foydalan, lekin ishda tasdiqla):\n${check.findings.filter((x) => x.level !== "ok").map((x) => `- [${x.level === "error" ? "XATO" : "SHUBHA"}] ${x.title}: ${x.detail}`).join("\n") || "- aniq nomuvofiqlik topilmadi"}\nIshdagi ${check.stats.words} so'z, ${check.stats.tables} jadval. XATO bandlarini "checks" ga ok=false bilan kirit va tegishli mezonni pasaytir; "mistakes" da qayerda, nima xato, to'g'risi qanday ekanini yoz.\n\n` : ""}TALABA ISHI (talaba: ${user.name}). Matnda rasmlar o'z o'rnida [RASM n], Word diagrammalari [DIAGRAMMA ...] bilan belgilangan:
 <<<ISH BOSHI
 ${clip(text, 24000) || "(matn yo'q)"}
 ISH OXIRI>>>

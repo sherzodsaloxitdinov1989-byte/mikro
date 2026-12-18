@@ -30,6 +30,7 @@ import { heuristics, similarity, combineOriginality, hideSimilar, objectNames, s
 import { assignmentFor, stageOf, groupOf, stageMax, deadlineOf, contextStages, finalizeReview, CRITERIA as ASSIGN_CRITERIA, REVIEW_SCHEMA as ASSIGN_SCHEMA, reviewPrompt as assignPrompt, parseReview as parseAssignReview, demoReview as demoAssignReview, percentOf, suggestedScore } from "./assignment.mjs";
 import * as taskLib from "./tasks.mjs";
 import { BIZPLAN_ID, BIZPLAN_DUE, bizplanTask } from "./bizplan.mjs";
+import { checkBizplan, applyBizplanCheck } from "./bizplan-check.mjs";
 import { SEC_TYPES, integrityOf, reduceBy, POINT_PERCENT, MAX_PENALTY, rulesFor, freeOf } from "./integrity.mjs";
 import { KEYS as QUIZ_KEYS } from "./quiz-keys.mjs";
 import { KEYS as QUIZ_KEYS_TB } from "./quiz-keys-tb.mjs";
@@ -2018,7 +2019,8 @@ async function doTaskReview(user, task, { limited }) {
       console.error("Topshiriq faylidagi rasmlarni o'qib bo'lmadi:", e);
     }
   }
-  const input = { task, text, user, images: images.map((i) => i.n), media: rec.media, late: Boolean(rec.late) };
+  const bizCheck = task.system === "bizplan" ? checkBizplan(text) : null; // biznes-reja: aniq hisob-kitob tekshiruvi
+  const input = { task, text, user, images: images.map((i) => i.n), media: rec.media, late: Boolean(rec.late), check: bizCheck };
   let review = null;
   if (aiEnabled()) {
     for (let attempt = 0; attempt < 2 && !review; attempt++) {
@@ -2039,6 +2041,7 @@ async function doTaskReview(user, task, { limited }) {
   }
   if (!review) review = markAiDown(taskLib.demoReview(input));
   review = taskLib.finalizeReview(review, input);
+  if (bizCheck) review = applyBizplanCheck(review, bizCheck, task.criteria);
   const others = (await getMany(`tasksub/${id}/`)).filter((o) => o.userId !== user.id && (o.text || o.docText)).map((o) => ({ name: o.user?.name, group: o.user?.group, text: taskLib.submissionText(o) }));
   const percentRaw = taskLib.percentOf(review.scores, task.criteria);
   const orig = combineOriginality({ ai: review.originality, heur: heuristics(text, rec.media?.meta), sim: similarity(text, others) });
