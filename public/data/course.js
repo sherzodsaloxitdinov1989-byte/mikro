@@ -349,7 +349,13 @@ export const freezeBannerText = (user, now = Date.now()) => {
 
 /** Mikroiqtisodiyot 331–334-25: o'qituvchi vazifalari (Vazifalar) muddati kamida shu sanagacha uzaytirilgan. */
 export const TASKS_EXTENDED_DUE = "2027-01-23";
-export const extendedTaskDue = (user, due) => (user && user.role === "student" && (due && due < TASKS_EXTENDED_DUE) ? TASKS_EXTENDED_DUE : due);
+/** Vazifa muddati: 23-yanvargacha uzaytirish faqat hali yuklamagan talabalarga. Yuklagan talabada avvalgi qoida (331–334-25: 23-dekabrgacha) saqlanadi. */
+export const TASKS_OLD_EXTENDED_DUE = "2026-12-23";
+export const extendedTaskDue = (user, due, hasSub = false) => {
+  if (!user || user.role !== "student" || !due) return due;
+  if (hasSub) return ASSIGNMENT_GROUPS.includes(user.group) && due < TASKS_OLD_EXTENDED_DUE ? TASKS_OLD_EXTENDED_DUE : due;
+  return due < TASKS_EXTENDED_DUE ? TASKS_EXTENDED_DUE : due;
+};
 
 /** Nazorat testi (oraliq) belgilangan guruhlar: server/exams.mjs bilan bir xil bo'lishi kerak. */
 export const EXAM_GROUPS = ["231-24", "232-24", "233-24", "331-25", "332-25", "333-25", "334-25", "141-23", "142-23"];

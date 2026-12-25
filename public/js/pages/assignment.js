@@ -222,7 +222,7 @@ export async function renderStage(el, noParam) {
   const g = groupOf(no, form);
   const max = stageMax(no, form);
   const late = now > deadlineOf(no, form);
-  const closedAll = stageClosed(no, now);
+  const closedAll = stageClosed(no, now, Boolean(sub));
   const firstOnly = closedAll && lateFirstOpen(no, now) && !sub; // 1–7-bosqichlar: yopilgandan keyin faqat birinchi marta yuklash (chuqur AI tekshiruvi, 50% jarima)
   const notOpen = !stageOpen(no, now);
   const closed = (closedAll && !firstOnly) || notOpen;

@@ -8,7 +8,7 @@ import { computeGame, certificateStatus, makeContext } from "../public/js/gamifi
 import { tutorSystem, searchAnswer } from "./tutor.mjs";
 import { TOPICS, TOPICS_ALL, COURSE, findTopic, courseOf } from "../public/data/topics.js";
 import { semestersOfSubject, semesterEnded, subjectByKey, formOfGroup, formByKey, semesterByNo, currentSemester, subjectOfGroup, groupsOfSubject, userHasContent, isMainUser, usesAiWork, extendedTaskDue, isFrozen, freezeMsg, isPlanStudent, hasProblemPart, PLAN_Q_MIN, PLAN_QUIZ_MIN, SUBJECTS, isRosterGroup, isGuestGroup, ASSIGNMENT_GROUPS, hasAssignment } from "../public/data/course.js";
-import { totalScore, assignmentClosed, stageClosed, stageOpen, stageOpensAt, assignmentForSem, closeLabel, LATE_FIRST_STAGES, lateFirstOpen } from "../public/js/assignment-util.js";
+import { totalScore, assignmentClosed, stageClosed, stageOldCloseAt, stageOpen, stageOpensAt, assignmentForSem, closeLabel, LATE_FIRST_STAGES, lateFirstOpen } from "../public/js/assignment-util.js";
 import { checkContent, contentPenalty } from "./contentcheck.mjs";
 import { cosine as cosineTf } from "./contentcheck.mjs";
 import { prepare as dupPrepare, comparePair, explain as dupExplain } from "./dupreport.mjs";
@@ -1387,10 +1387,11 @@ async function myAssignment(req) {
 const FIRST_UPLOAD_PENALTY = 50;
 // 1–4-bosqichlar: muddat tugagan, lekin hali yuklamagan talaba bir marta yuklay oladi — ish chuqur AI tekshiruvidan o'tadi va baho 50% kamaytiriladi
 async function assertAssignOpen(uid, no) {
+  const has = Boolean(await db().get(assignKey(uid, Number(no)))); // uzaytirilgan muddat faqat hali yuklamaganlar uchun
   if (!stageOpen(no)) throw new HttpError(403, `${no}-bosqich hali ochilmagan: 4-semestr topshirig'i ${stageOpensAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Tashkent" })} dan yuklanadi.`);
-  if (!stageClosed(no)) return;
-  if (lateFirstOpen(no) && !(await db().get(assignKey(uid, Number(no))))) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha (muddat 23-yanvargacha ochiq)
-  throw new HttpError(403, Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (23-yanvar 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
+  if (!stageClosed(no, new Date(), has)) return;
+  if (lateFirstOpen(no) && !has) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha (muddat 23-yanvargacha ochiq)
+  throw new HttpError(403, has ? `Topshiriqni o'zgartirish muddati tugagan (${stageOldCloseAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", timeZone: "Asia/Tashkent" })} 23:59 gacha edi). Muddat uzaytirilishi faqat hali yuklamagan talabalar uchun.` : Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (23-yanvar 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
 }
 
 async function assignUploadInit(req, no) {
@@ -1842,7 +1843,7 @@ async function visibleTask(user, id) {
   const task = await db().get(taskKey(id));
   if (!task || !taskLib.forStudent(task, taskAudience(user))) throw new HttpError(404, "Topshiriq topilmadi");
   // Mikroiqtisodiyot 331–334-25: vazifalar muddati 2027-yil 23-yanvargacha uzaytirilgan (3-semestr)
-  if ((task.subject || SUBJECTS[0].key) === SUBJECTS[0].key) return { ...task, due: extendedTaskDue(user, task.due) };
+  if ((task.subject || SUBJECTS[0].key) === SUBJECTS[0].key) return { ...task, due: extendedTaskDue(user, task.due, Boolean(await db().get(tsubKey(id, user.id)))) };
   return task;
 }
 
@@ -1852,7 +1853,7 @@ async function myTasks(req) {
   await ensureBizplan();
   const aud = taskAudience(user);
   const all = (await getMany("task/")).filter((t) => taskLib.forStudent(t, aud));
-  const tasks = await Promise.all(all.map(async (t0) => { const t = (t0.subject || SUBJECTS[0].key) === SUBJECTS[0].key ? { ...t0, due: extendedTaskDue(user, t0.due) } : t0; return { ...taskLib.studentView(t), sub: hideSimilar((await db().get(tsubKey(t.id, user.id))) || null) }; }));
+  const tasks = await Promise.all(all.map(async (t0) => { const t = (t0.subject || SUBJECTS[0].key) === SUBJECTS[0].key ? { ...t0, due: extendedTaskDue(user, t0.due, Boolean(await db().get(tsubKey(t0.id, user.id)))) } : t0; return { ...taskLib.studentView(t), sub: hideSimilar((await db().get(tsubKey(t.id, user.id))) || null) }; }));
   tasks.sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.createdAt.localeCompare(b.createdAt));
   return json({ tasks, now: new Date().toISOString(), aiEnabled: aiEnabled() });
 }

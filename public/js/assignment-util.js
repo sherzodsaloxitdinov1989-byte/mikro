@@ -63,7 +63,10 @@ export const EXTENDED_STAGES = [5, 6, 7];
 export const DEC_CLOSE = new Date("2027-01-23T23:59:59+05:00");
 export const DEC_STAGES = [8, 9, 10, 11];
 export const stageCloseAt = (no) => (Number(no) >= 12 ? new Date(`${assignment4For("kunduzgi")?.groups.find((g) => g.stages.includes(Number(no)))?.due || "2027-06-12"}T23:59:59+05:00`) : DEC_STAGES.includes(Number(no)) ? DEC_CLOSE : EXTENDED_STAGES.includes(Number(no)) ? EXTENDED_CLOSE : ASSIGNMENT_CLOSE);
-export const stageClosed = (no, now = new Date()) => now > stageCloseAt(no);
+/** Avvalgi (uzaytirilmagan) muddat: topshirig'ini allaqachon yuklagan talaba uchun amal qiladi — uzaytirish faqat hali yuklamaganlarga. */
+export const stageOldCloseAt = (no) => (Number(no) >= 12 ? stageCloseAt(no) : new Date(DEC_STAGES.includes(Number(no)) ? "2026-12-23T23:59:59+05:00" : EXTENDED_STAGES.includes(Number(no)) ? "2026-11-30T23:59:59+05:00" : "2026-10-31T23:59:59+05:00"));
+/** hasSub — talaba shu bosqichni allaqachon yuklagan bo'lsa, eski muddat qo'llanadi. */
+export const stageClosed = (no, now = new Date(), hasSub = false) => now > (hasSub ? stageOldCloseAt(no) : stageCloseAt(no));
 export const closeLabel = (no) => (Number(no) >= 12 ? stageCloseAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", timeZone: "Asia/Tashkent" }) : "23-yanvar");
 export const fmtScore = (n) => (n == null ? "—" : String(Math.round(n * 100) / 100).replace(".", ","));
 /** Talabaning umumiy balli: faqat o'qituvchi qo'ygan ballar, har bir guruh uchun guruh maksimalidan oshmaydi. */
