@@ -1379,18 +1379,18 @@ async function myAssignment(req) {
   const user = await requireUser(req);
   assertAssignGroup(user);
   const items = await getMany(`assign/${user.id}/`);
-  return json({ form: formKeyOf(user), items: items.map(assignView), now: new Date().toISOString(), closeAt: "2026-10-31T23:59:59+05:00", closed: assignmentClosed(), firstUploadPenalty: FIRST_UPLOAD_PENALTY, criteria: ASSIGN_CRITERIA, aiEnabled: aiEnabled() });
+  return json({ form: formKeyOf(user), items: items.map(assignView), now: new Date().toISOString(), closeAt: "2027-01-23T23:59:59+05:00", closed: assignmentClosed(), firstUploadPenalty: FIRST_UPLOAD_PENALTY, criteria: ASSIGN_CRITERIA, aiEnabled: aiEnabled() });
 }
 
-// 31-oktyabr 23:59 dan keyin: o'zgartirish va qayta yuklash butunlay yopiladi.
+// 23-yanvar 23:59 dan keyin: o'zgartirish va qayta yuklash butunlay yopiladi.
 // Faqat 1-bosqichni hali yuklamagan talaba birinchi marta yuklay oladi — bunda ball 50% kamaytiriladi.
 const FIRST_UPLOAD_PENALTY = 50;
 // 1–4-bosqichlar: muddat tugagan, lekin hali yuklamagan talaba bir marta yuklay oladi — ish chuqur AI tekshiruvidan o'tadi va baho 50% kamaytiriladi
 async function assertAssignOpen(uid, no) {
   if (!stageOpen(no)) throw new HttpError(403, `${no}-bosqich hali ochilmagan: 4-semestr topshirig'i ${stageOpensAt(no).toLocaleDateString("uz-UZ", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Tashkent" })} dan yuklanadi.`);
   if (!stageClosed(no)) return;
-  if (lateFirstOpen(no) && !(await db().get(assignKey(uid, Number(no))))) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha
-  throw new HttpError(403, Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (31-oktyabr 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
+  if (lateFirstOpen(no) && !(await db().get(assignKey(uid, Number(no))))) return; // 1–4: muddatsiz, 5–7: 10-dekabr 23:59 gacha (muddat 23-yanvargacha ochiq)
+  throw new HttpError(403, Number(no) === 1 ? "Topshiriqni o'zgartirish va qayta yuklash muddati tugagan (23-yanvar 23:59 gacha edi)." : `Topshiriqni yuklash va o'zgartirish muddati tugagan (${closeLabel(no)} 23:59 gacha edi).`);
 }
 
 async function assignUploadInit(req, no) {
@@ -1841,7 +1841,7 @@ async function visibleTask(user, id) {
   if (!TASK_ID.test(id)) throw new HttpError(404, "Topshiriq topilmadi");
   const task = await db().get(taskKey(id));
   if (!task || !taskLib.forStudent(task, taskAudience(user))) throw new HttpError(404, "Topshiriq topilmadi");
-  // Mikroiqtisodiyot 331–334-25: vazifalar muddati 23-dekabrgacha uzaytirilgan
+  // Mikroiqtisodiyot 331–334-25: vazifalar muddati 2027-yil 23-yanvargacha uzaytirilgan (3-semestr)
   if ((task.subject || SUBJECTS[0].key) === SUBJECTS[0].key) return { ...task, due: extendedTaskDue(user, task.due) };
   return task;
 }

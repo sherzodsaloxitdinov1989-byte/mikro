@@ -72,7 +72,7 @@ export const COURSE = {
   // Semestrlar (2-bosqich, 2026–2027 o'quv yili): darslik mavzulari semestrlarga bo'lingan.
   // startsAt / endsAt — o'qish muddati (reyting shu muddatda yig'iladi; muddat tugagach natija qotiriladi). null — cheklov yo'q.
   semesters: [
-    { no: 3, course: 2, name: "3-semestr", term: "Kuzgi semestr, 2026–2027 o'quv yili", topics: [1, 11], startsAt: "2026-09-01", endsAt: "2026-12-26" },
+    { no: 3, course: 2, name: "3-semestr", term: "Kuzgi semestr, 2026–2027 o'quv yili", topics: [1, 11], startsAt: "2026-09-01", endsAt: "2027-01-23" },
     { no: 4, course: 2, name: "4-semestr", term: "Bahorgi semestr, 2026–2027 o'quv yili", topics: [12, 21], startsAt: "2027-02-08", endsAt: "2027-06-12" },
   ],
 
@@ -348,8 +348,8 @@ export const freezeBannerText = (user, now = Date.now()) => {
 };
 
 /** Mikroiqtisodiyot 331–334-25: o'qituvchi vazifalari (Vazifalar) muddati kamida shu sanagacha uzaytirilgan. */
-export const TASKS_EXTENDED_DUE = "2026-12-23";
-export const extendedTaskDue = (user, due) => (user && user.role === "student" && ASSIGNMENT_GROUPS.includes(user.group) && (due && due < TASKS_EXTENDED_DUE) ? TASKS_EXTENDED_DUE : due);
+export const TASKS_EXTENDED_DUE = "2027-01-23";
+export const extendedTaskDue = (user, due) => (user && user.role === "student" && (due && due < TASKS_EXTENDED_DUE) ? TASKS_EXTENDED_DUE : due);
 
 /** Nazorat testi (oraliq) belgilangan guruhlar: server/exams.mjs bilan bir xil bo'lishi kerak. */
 export const EXAM_GROUPS = ["231-24", "232-24", "233-24", "331-25", "332-25", "333-25", "334-25", "141-23", "142-23"];

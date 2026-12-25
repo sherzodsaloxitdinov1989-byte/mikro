@@ -23,7 +23,7 @@ export const ASSIGNMENT = {
     3,
     4
    ],
-   "due": "2026-10-31",
+   "due": "2027-01-23",
    "max": 7
   },
   {
@@ -33,7 +33,7 @@ export const ASSIGNMENT = {
     6,
     7
    ],
-   "due": "2026-11-30",
+   "due": "2027-01-23",
    "max": 6
   },
   {
@@ -44,7 +44,7 @@ export const ASSIGNMENT = {
     10,
     11
    ],
-   "due": "2026-12-23",
+   "due": "2027-01-23",
    "max": 7
   }
  ],
